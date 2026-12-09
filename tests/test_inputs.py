@@ -34,3 +34,10 @@ def test_n0_without_kn_is_refused(tmp_path):
 def test_data_files_match_the_study():
     assert inputs.read_vss(ROOT / "data/ar.vss") == {"Ar": (4.17e-10, 0.74, 273.0, 1.0)}
     assert inputs.read_species(ROOT / "data/ar.species") == {"Ar": 6.63e-26}
+
+
+def test_guarded_variable_with_another_style_is_refused(tmp_path):
+    f = tmp_path / "in.x"
+    f.write_text("variable Kn equal 100.0\nvariable n0 index 6.6e16\n")
+    assert inputs.check_physics(f, params.load_study()) == [
+        "n0: guarded value must be defined as 'variable n0 equal <number>', got style 'index'"]

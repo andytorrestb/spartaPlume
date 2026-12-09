@@ -13,6 +13,7 @@ GUARDED = ("Kn", "n0", "T0", "S0", "U0", "D")
 TOLERANCE = 1e-4
 
 _VARIABLE = re.compile(r"^\s*variable\s+(\S+)\s+equal\s+(.+?)\s*$")
+_ANY_STYLE = re.compile(r"^\s*variable\s+(\S+)\s+(\S+)")
 _LITERAL = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
 
 
@@ -48,6 +49,14 @@ def check_physics(path, study) -> list[str]:
     """The problems with the input's guarded variables; empty when it agrees with the study."""
     raw = read_variables(path)
     problems: list[str] = []
+    # A guarded name defined with another style (index, string, ...) would escape the
+    # checks below, which read only equal-style lines.
+    for line in _lines(path):
+        match = _ANY_STYLE.match(line)
+        if match and match.group(1) in GUARDED and match.group(2) != "equal":
+            name, style = match.groups()
+            problems.append(f"{name}: guarded value must be defined as "
+                            f"'variable {name} equal <number>', got style {style!r}")
     values: dict[str, float] = {}
     for name in GUARDED:
         if name not in raw:

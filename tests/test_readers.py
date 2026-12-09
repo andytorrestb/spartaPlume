@@ -33,3 +33,10 @@ def test_truncated_dump_is_incomplete(tmp_path):
     (tmp_path / "dump.grid.500").write_text("\n".join(lines) + "\n")
     with pytest.raises(readers.IncompleteRun):
         readers.read_dump(str(tmp_path / "dump.grid.*"))
+
+
+def test_dump_cut_off_mid_row_is_incomplete(tmp_path):
+    text = (FIX / "dump.grid.500").read_text().rstrip("\n")
+    (tmp_path / "dump.grid.500").write_text(text[: text.rfind(" ")] + "\n")  # last row loses a field
+    with pytest.raises(readers.IncompleteRun, match="row"):
+        readers.read_dump(str(tmp_path / "dump.grid.*"))

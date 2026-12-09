@@ -100,7 +100,12 @@ def _read_dump_file(path: str) -> list[Snapshot]:
             if len(body) < count:
                 raise IncompleteRun(f"{path}: the snapshot at step {step} has {len(body)} "
                                     f"of its {count} rows")
-            table = np.array([row.split() for row in body], dtype=str).reshape(count, len(names))
+            rows = [row.split() for row in body]
+            for k, fields in enumerate(rows):
+                if len(fields) != len(names):  # a row cut off mid-line by a dump still being written
+                    raise IncompleteRun(f"{path}: row {k + 1} of the snapshot at step {step} has "
+                                        f"{len(fields)} of its {len(names)} fields")
+            table = np.array(rows, dtype=str).reshape(count, len(names))
             columns = {name: _column(name, table[:, j]) for j, name in enumerate(names)}
             snaps.append(Snapshot(step=step, kind=kind, box=box, columns=columns))
     except IndexError:
