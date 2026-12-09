@@ -1,0 +1,44 @@
+# Tutorial 03: the collisionless plume. Cai's argon plume at the Kn = 100 exit,
+# in a quarter domain, compared with Cai's analytical solution. SI units.
+
+seed               12345
+dimension          3
+global             comm/sort yes
+
+# Quarter domain: x along the plume axis, the exit disk centred on the x axis.
+# y and z reflect at 0 (mirror planes) and let gas out at 1 m.
+boundary           o ro ro
+create_box         0 1 0 1 0 1
+create_grid        20 20 20
+
+# The study's exit state at Kn = 100 (checked by tests/test_physics_guard.py).
+variable Kn        equal 100.0
+variable n0        equal 6.62008e16
+variable T0        equal 300.0
+variable S0        equal 2.0
+variable U0        equal 706.953
+variable D         equal 0.2
+
+species            ar.species Ar
+mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum 2.3e9
+
+# The exit: the part of the xlo face inside a cylinder of radius D/2 about the x axis.
+# Kn = 100 is collisionless: no collide command.
+region             exit cylinder x 0 0 0.1 INF INF
+fix                in emit/face plume xlo region exit
+
+compute            bnd boundary plume n
+timestep           1.0e-5
+
+# Fill: let the plume cross the domain a few times before sampling.
+stats              100
+stats_style        step np f_in[1] f_in[2] c_bnd[1][1] c_bnd[2][1] c_bnd[4][1] c_bnd[6][1]
+run                500
+
+# Sample: 20 batches of 500 steps, one grid snapshot per batch.
+compute            g grid all plume n nrho
+fix                avg ave/grid all 1 500 500 c_g[*] ave one
+dump               cells grid all 500 dump.grid.* id xlo ylo zlo xhi yhi zhi f_avg[*]
+stats              1
+run                10000
