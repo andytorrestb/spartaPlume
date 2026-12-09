@@ -1,0 +1,32 @@
+# spartaPlume
+
+The plate-impingement study of `rarefiedPlume/cases/plate-unigas-2` (Cai's argon plume
+onto a plate), solved again by pure DSMC in [SPARTA](https://sparta.github.io) with its
+adaptive mesh refinement, as an independent check of the USP–DSMC resolution. It is
+delivered as a ladder of tutorials, each teaching one SPARTA concept on the way to the
+study.
+
+Design: [docs/superpowers/specs/2026-12-09-sparta-plate-study-design.md](docs/superpowers/specs/2026-12-09-sparta-plate-study-design.md).
+`rarefiedPlume` must sit beside this repository (or set `RAREFIEDPLUME_DIR`); it is
+read, never modified.
+
+## Setup (WSL)
+
+```bash
+bash sparta/build.sh       # builds SPARTA 24Sep2025 into ~/spartaPlume-build
+bash setup/venv.sh         # creates ~/spartaPlume-venv
+source sparta/env.sh       # paths and the venv, in every new shell
+```
+
+## Running a tutorial
+
+```bash
+bash tutorials/NN-name/run.sh && python tutorials/NN-name/check.py
+```
+
+Outputs go to `~/spartaPlume-runs/NN-name`, never into the repository.
+
+## Tutorials
+
+| # | Title | Concept |
+|---|---|---|
