@@ -1,0 +1,37 @@
+# Tutorial 02: collisions. Argon at the Kn = 0.01 exit state, at rest in a closed box,
+# now colliding. SI units.
+
+seed               12345
+dimension          3
+global             comm/sort yes
+boundary           rr rr rr
+create_box         0 0.01 0 0.01 0 0.01
+create_grid        15 15 15
+
+# The study's gas state at the Kn = 0.01 exit (checked by tests/test_physics_guard.py).
+# The mean free path there is 2.0 mm; the cells are 0.667 mm = lambda/3.
+variable Kn        equal 0.01
+variable n0        equal 6.62008e20
+variable T0        equal 300.0
+variable Np_target equal 67500
+variable V         equal 0.01*0.01*0.01
+variable fnum      equal ${n0}*${V}/${Np_target}
+
+species            ar.species Ar
+mixture            gas Ar vstream 0.0 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum ${fnum}
+collide            vss gas ar.vss
+create_particles   gas n 0
+
+compute            temp temp
+compute            n grid all gas nrho
+compute            T thermal/grid all gas temp
+fix                avg ave/grid all 1 2000 2000 c_n[1] c_T[1]
+compute            lam lambda/grid f_avg[1] f_avg[2] lambda tau
+dump               cells grid all 2000 dump.grid.* id f_avg[1] f_avg[2] c_lam[1] c_lam[2]
+dump_modify        cells format float %.15g
+
+stats              1
+stats_style        step np ncoll c_temp
+timestep           1.0e-6
+run                2000

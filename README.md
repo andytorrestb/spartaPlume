@@ -32,3 +32,4 @@ Outputs go to `~/spartaPlume-runs/NN-name`, never into the repository.
 |---|---|---|
 | 00 | [Build and run](tutorials/00-build-and-run/README.md) | building SPARTA, launching a run, reading a log |
 | 01 | [A box of argon](tutorials/01-box-of-argon/README.md) | the input script, `fnum`, creating a Maxwellian gas |
+| 02 | [Collisions](tutorials/02-collisions/README.md) | NTC collisions, VHS parameters, λ/3 cells and 0.2 τ steps |
