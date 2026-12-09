@@ -1,0 +1,12 @@
+ITEM: TIMESTEP
+500
+ITEM: NUMBER OF CELLS
+3
+ITEM: BOX BOUNDS oo oo oo
+0 1
+0 1
+0 1
+ITEM: CELLS id xlo xhi f_avg[1]
+1 0 0.5 1.0
+2 0.5 1 2.0
+3 0 1 3.0
