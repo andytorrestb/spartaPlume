@@ -1,0 +1,36 @@
+from pathlib import Path
+
+from spartaplume import inputs, params
+
+FIX = Path(__file__).parent / "fixtures"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_read_variables_keeps_raw_text():
+    assert inputs.read_variables(FIX / "in.guard_expr")["U0"] == "2*sqrt(2*1.380649e-23*300/6.63e-26)"
+
+
+def test_good_input_has_no_problems():
+    assert inputs.check_physics(FIX / "in.guard_good", params.load_study()) == []
+
+
+def test_wrong_n0_is_caught():
+    [problem] = inputs.check_physics(FIX / "in.guard_bad", params.load_study())
+    assert problem.startswith("n0: 6.6e+16 in the input, 6.62008e+16 from plate-unigas-2")
+
+
+def test_expression_in_a_guarded_variable_is_refused():
+    assert inputs.check_physics(FIX / "in.guard_expr", params.load_study()) == [
+        "U0: guarded value must be a literal number, got '2*sqrt(2*1.380649e-23*300/6.63e-26)'"]
+
+
+def test_n0_without_kn_is_refused(tmp_path):
+    f = tmp_path / "in.x"
+    f.write_text("variable n0 equal 6.62008e16\n")
+    assert inputs.check_physics(f, params.load_study()) == [
+        "n0: defined without Kn, so its expected value is unknown"]
+
+
+def test_data_files_match_the_study():
+    assert inputs.read_vss(ROOT / "data/ar.vss") == {"Ar": (4.17e-10, 0.74, 273.0, 1.0)}
+    assert inputs.read_species(ROOT / "data/ar.species") == {"Ar": 6.63e-26}

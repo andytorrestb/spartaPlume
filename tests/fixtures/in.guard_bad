@@ -1,0 +1,6 @@
+variable Kn equal 100.0
+variable n0 equal 6.6e16
+variable T0 equal 300.0
+variable S0 equal 2.0
+variable U0 equal 706.953
+variable D equal 0.2

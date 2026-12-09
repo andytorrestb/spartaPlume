@@ -1,0 +1,3 @@
+# Argon VHS (VSS with alpha = 1), from rarefiedPlume/cases/plate-unigas-2/baseCase/case.yaml (gas section).
+# species-ID diameter[m] omega tref[K] alpha
+Ar 4.17e-10 0.74 273.0 1.0
