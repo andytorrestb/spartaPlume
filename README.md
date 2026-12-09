@@ -34,3 +34,4 @@ Outputs go to `~/spartaPlume-runs/NN-name`, never into the repository.
 | 01 | [A box of argon](tutorials/01-box-of-argon/README.md) | the input script, `fnum`, creating a Maxwellian gas |
 | 02 | [Collisions](tutorials/02-collisions/README.md) | NTC collisions, VHS parameters, λ/3 cells and 0.2 τ steps |
 | 03 | [The collisionless plume](tutorials/03-plume/README.md) | `emit/face` on a disk, outflow and mirror boundaries, fill vs sample, Cai |
+| 04 | [Sampling and restarts](tutorials/04-sampling-restart/README.md) | output (`stats`, dumps, `fix ave/grid`), restart files, Pizza.py, ParaView |

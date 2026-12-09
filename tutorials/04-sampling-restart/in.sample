@@ -1,0 +1,19 @@
+# Tutorial 04, part 2: continue from the restart file and sample, as tutorial 03 did.
+
+read_restart       plume.restart
+
+# Not in a restart file, so given again: the random seed, regions, fixes, computes,
+# dumps and stats settings (variables, collision and surface models are not stored
+# either; this run needs none of them). The timestep size IS stored.
+seed               34567
+region             exit cylinder x 0 0 0.1 INF INF
+fix                in emit/face plume xlo region exit
+compute            bnd boundary plume n
+
+compute            g grid all plume n nrho
+fix                avg ave/grid all 1 500 500 c_g[*] ave one
+dump               cells grid all 500 dump.grid.* id xlo ylo zlo xhi yhi zhi f_avg[*]
+
+stats              1
+stats_style        step dt np f_in[1] c_bnd[1][1] c_bnd[2][1] c_bnd[4][1] c_bnd[6][1]
+run                10000

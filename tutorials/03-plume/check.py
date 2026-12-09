@@ -27,6 +27,33 @@ def snapshots_by_id(run_dir: Path) -> tuple[dict, list]:
     return ordered[0], ordered
 
 
+def batch_density(run_dir: Path):
+    """Cell geometry, then the batch mean and standard error of nrho, and the mean count."""
+    geometry, batches = snapshots_by_id(run_dir)
+    nrho = np.stack([b["f_avg[2]"] for b in batches])
+    count = np.stack([b["f_avg[1]"] for b in batches])
+    mean, se = stats.batch_mean(nrho, 20)
+    return geometry, mean, se, count.mean(axis=0)
+
+
+def well_sampled(geometry: dict, mean_count: np.ndarray) -> np.ndarray:
+    """The cells compared: at least 0.25 m from the exit, averaging 10 or more particles."""
+    return (geometry["xlo"] >= 0.25) & (mean_count >= 10.0)
+
+
+def cai_density_ratio(geometry: dict, keep: np.ndarray, S0: float) -> np.ndarray:
+    lo = np.column_stack([geometry[k][keep] for k in ("xlo", "ylo", "zlo")])
+    hi = np.column_stack([geometry[k][keep] for k in ("xhi", "yhi", "zhi")])
+    return cai.cell_average_density_ratio(lo, hi, EXIT_RADIUS, S0)
+
+
+def add_z_rows(report: checking.Report, label: str, z: np.ndarray) -> None:
+    """Pass if max |z| < 6 and 0.8 <= rms z <= 1.3 (a Student t with 19 dof has rms 1.06)."""
+    rms, worst = float(np.sqrt(np.mean(z ** 2))), float(np.max(np.abs(z)))
+    report.add(f"{label}: max |z|", worst, 0.0, "< 6", worst < 6.0)
+    report.add(f"{label}: rms z", rms, 1.0, "0.8 to 1.3", 0.8 <= rms <= 1.3)
+
+
 def check(run_dir: Path) -> checking.Report:
     study = params.load_study()
     var = inputs.read_variables(HERE / "in.plume")
@@ -59,19 +86,11 @@ def check(run_dir: Path) -> checking.Report:
     report.add("Np, 2nd half - 1st half", m2 - m1, 0.0, f"within {allowed:.0f}", abs(m2 - m1) <= allowed)
 
     # 4. density in every well-sampled cell against Cai's cell-averaged density
-    geometry, batches = snapshots_by_id(run_dir)
-    nrho = np.stack([b["f_avg[2]"] for b in batches])
-    count = np.stack([b["f_avg[1]"] for b in batches])
-    mean, se = stats.batch_mean(nrho, 20)
-    keep = (geometry["xlo"] >= 0.25) & (count.mean(axis=0) >= 10.0)
-    lo = np.column_stack([geometry[k][keep] for k in ("xlo", "ylo", "zlo")])
-    hi = np.column_stack([geometry[k][keep] for k in ("xhi", "yhi", "zhi")])
+    geometry, mean, se, mean_count = batch_density(run_dir)
+    keep = well_sampled(geometry, mean_count)
     started = time.perf_counter()
-    theory = cai.cell_average_density_ratio(lo, hi, EXIT_RADIUS, S0)
-    z = (mean[keep] / n0 - theory) / (se[keep] / n0)
-    rms, worst = float(np.sqrt(np.mean(z ** 2))), float(np.max(np.abs(z)))
-    report.add("density vs Cai: max |z|", worst, 0.0, "< 6", worst < 6.0)
-    report.add("density vs Cai: rms z", rms, 1.0, "0.8 to 1.3", 0.8 <= rms <= 1.3)
+    z = (mean[keep] / n0 - cai_density_ratio(geometry, keep, S0)) / (se[keep] / n0)
+    add_z_rows(report, "density vs Cai", z)
     report.note(f"{int(keep.sum())} cells compared (xlo >= 0.25 m, mean count >= 10); "
                 f"with 20 batches z is a Student t with 19 dof, rms 1.06 expected; "
                 f"Cai averages took {time.perf_counter() - started:.1f} s")

@@ -1,0 +1,33 @@
+# Tutorial 04, part 1: tutorial 03's plume, filled, then saved to a restart file.
+# Its own seed, so this run is an independent sample of the plume, not a copy of 03.
+
+seed               23456
+dimension          3
+global             comm/sort yes
+boundary           o ro ro
+create_box         0 1 0 1 0 1
+create_grid        20 20 20
+
+# The study's exit state at Kn = 100 (checked by tests/test_physics_guard.py).
+variable Kn        equal 100.0
+variable n0        equal 6.62008e16
+variable T0        equal 300.0
+variable S0        equal 2.0
+variable U0        equal 706.953
+variable D         equal 0.2
+
+species            ar.species Ar
+mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum 2.3e9
+
+region             exit cylinder x 0 0 0.1 INF INF
+fix                in emit/face plume xlo region exit
+timestep           1.0e-5
+
+stats              100
+stats_style        step dt np f_in[1]
+run                500
+
+# Box, boundaries, global settings, species, mixtures, grid, particles, the step
+# number and the timestep size go into the file. Nothing else does.
+write_restart      plume.restart
