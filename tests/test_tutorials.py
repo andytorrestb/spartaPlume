@@ -7,7 +7,7 @@ import pytest
 
 pytestmark = pytest.mark.needs_sparta
 ROOT = Path(__file__).resolve().parents[1]
-TUTORIALS = ["00-build-and-run"]          # each later task appends its folder, in order
+TUTORIALS = ["00-build-and-run", "01-box-of-argon"]          # each later task appends its folder, in order
 
 
 @pytest.mark.parametrize("name", TUTORIALS)

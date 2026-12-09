@@ -1,0 +1,34 @@
+# Tutorial 01: a box of argon at rest. No flow, no collisions.
+# SI units throughout: metres, seconds, kelvin, kilograms, 1/m^3.
+
+seed               12345
+dimension          3
+global             comm/sort yes
+boundary           rr rr rr
+create_box         0 0.1 0 0.1 0 0.1
+create_grid        10 10 10
+
+# The study's gas state at the Kn = 0.1 exit (checked by tests/test_physics_guard.py).
+variable Kn        equal 0.1
+variable n0        equal 6.62008e19
+variable T0        equal 300.0
+variable Np_target equal 100000
+variable V         equal 0.1*0.1*0.1
+variable fnum      equal ${n0}*${V}/${Np_target}
+
+species            ar.species Ar
+mixture            gas Ar vstream 0.0 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum ${fnum}
+create_particles   gas n 0
+
+compute            temp temp
+compute            n grid all gas n nrho
+fix                avg ave/grid all 1 1000 1000 c_n[*]
+dump               cells grid all 1000 dump.grid.* id f_avg[*]
+dump_modify        cells format float %.15g
+dump               parts particle all 1000 dump.particle.* id vx vy vz
+
+stats              100
+stats_style        step np c_temp
+timestep           1e-6
+run                1000

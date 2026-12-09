@@ -31,3 +31,4 @@ Outputs go to `~/spartaPlume-runs/NN-name`, never into the repository.
 | # | Title | Concept |
 |---|---|---|
 | 00 | [Build and run](tutorials/00-build-and-run/README.md) | building SPARTA, launching a run, reading a log |
+| 01 | [A box of argon](tutorials/01-box-of-argon/README.md) | the input script, `fnum`, creating a Maxwellian gas |
