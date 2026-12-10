@@ -40,3 +40,14 @@ def test_dump_cut_off_mid_row_is_incomplete(tmp_path):
     (tmp_path / "dump.grid.500").write_text(text[: text.rfind(" ")] + "\n")  # last row loses a field
     with pytest.raises(readers.IncompleteRun, match="row"):
         readers.read_dump(str(tmp_path / "dump.grid.*"))
+
+
+def test_batches_skips_the_snapshot_written_before_averaging():
+    snaps = [readers.Snapshot(s, "SURFS", np.zeros((3, 2)), {"x": np.zeros(1)}) for s in range(600, 2700, 100)]
+    assert [s.step for s in readers.batches(snaps, 600)] == list(range(700, 2700, 100))
+
+
+def test_batches_refuses_a_short_run():
+    snaps = [readers.Snapshot(s, "SURFS", np.zeros((3, 2)), {}) for s in range(600, 1500, 100)]
+    with pytest.raises(readers.IncompleteRun, match="20"):
+        readers.batches(snaps, 600)

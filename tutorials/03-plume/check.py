@@ -6,9 +6,10 @@ import time
 from pathlib import Path
 
 import numpy as np
-from scipy import stats as sps
 
 from spartaplume import cai, checking, inputs, params, readers, stats
+# The z-score rows live in spartaplume.checking; tutorial 04 still reaches them here.
+from spartaplume.checking import FALSE_ALARM, add_z_rows, max_z_limit  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 FNUM, DT, FILL = 2.3e9, 1.0e-5, 500
@@ -45,27 +46,6 @@ def cai_density_ratio(geometry: dict, keep: np.ndarray, S0: float, exit_radius: 
     lo = np.column_stack([geometry[k][keep] for k in ("xlo", "ylo", "zlo")])
     hi = np.column_stack([geometry[k][keep] for k in ("xhi", "yhi", "zhi")])
     return cai.cell_average_density_ratio(lo, hi, exit_radius, S0)
-
-
-FALSE_ALARM = 1e-3  # the chance that a correct run fails the max |z| row
-
-
-def max_z_limit(n_cells: int, dof: int = 19) -> float:
-    """The |z| that n_cells Student-t(dof) scores all stay below, but for FALSE_ALARM.
-
-    With 20 batches each z is a Student t with 19 dof, whose tails are heavy: among
-    2000 cells a |z| above 6 turns up in about 2 % of correct runs. So the limit grows
-    with the number of cells (Bonferroni: each cell gets FALSE_ALARM / n_cells).
-    """
-    return float(sps.t(df=dof).isf(FALSE_ALARM / (2 * n_cells)))
-
-
-def add_z_rows(report: checking.Report, label: str, z: np.ndarray) -> None:
-    """Pass if max |z| < max_z_limit(len(z)) and 0.8 <= rms z <= 1.3 (Student t, 19 dof: rms 1.06)."""
-    rms, worst = float(np.sqrt(np.mean(z ** 2))), float(np.max(np.abs(z)))
-    limit = max_z_limit(z.size)
-    report.add(f"{label}: max |z|", worst, 0.0, f"< {limit:.2f} ({z.size} cells)", worst < limit)
-    report.add(f"{label}: rms z", rms, 1.0, "0.8 to 1.3", 0.8 <= rms <= 1.3)
 
 
 def check(run_dir: Path) -> checking.Report:

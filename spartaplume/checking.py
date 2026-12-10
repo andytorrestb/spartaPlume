@@ -2,13 +2,21 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import os
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Callable
+
+import numpy as np
+from scipy import stats as sps
 
 from . import params
 from .readers import IncompleteRun
+
+TUTORIALS = Path(__file__).resolve().parents[1] / "tutorials"
+FALSE_ALARM = 1e-3  # the chance that a correct run fails the max |z| row
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,3 +94,45 @@ def main_for(check: Callable[[Path], Report], tutorial: str, argv: list[str] | N
     print(report.render())
     print(provenance())
     return 0 if report.ok else 1
+
+
+def max_z_limit(n_cells: int, dof: int = 19) -> float:
+    """The |z| that n_cells Student-t(dof) scores all stay below, but for FALSE_ALARM.
+
+    With 20 batches each z is a Student t with 19 dof, whose tails are heavy: among
+    2000 cells a |z| above 6 turns up in about 2 % of correct runs. So the limit grows
+    with the number of cells (Bonferroni: each cell gets FALSE_ALARM / n_cells).
+    """
+    return float(sps.t(df=dof).isf(FALSE_ALARM / (2 * n_cells)))
+
+
+def add_z_rows(report: Report, label: str, z: np.ndarray) -> None:
+    """Pass if max |z| < max_z_limit(len(z)) and 0.8 <= rms z <= 1.3 (Student t, 19 dof: rms 1.06)."""
+    rms, worst = float(np.sqrt(np.mean(z ** 2))), float(np.max(np.abs(z)))
+    limit = max_z_limit(z.size)
+    report.add(f"{label}: max |z|", worst, 0.0, f"< {limit:.2f} ({z.size} cells)", worst < limit)
+    report.add(f"{label}: rms z", rms, 1.0, "0.8 to 1.3", 0.8 <= rms <= 1.3)
+
+
+def add_z_row(report: Report, label: str, value: float, reference: float, se: float,
+              n_rows: int) -> None:
+    """One row: pass if |value - reference| / se < max_z_limit(n_rows).
+
+    ``n_rows`` is the number of rows in the family this row belongs to, so that a
+    correct run fails any of them with chance FALSE_ALARM in all.
+    """
+    limit = max_z_limit(n_rows)
+    z = abs(value - reference) / se
+    report.add(label, value, reference, f"< {limit:.2f} SE", bool(z < limit))
+
+
+def tutorial_module(name: str, filename: str = "check.py") -> ModuleType:
+    """Load ``tutorials/<name>/<filename>`` by path (tutorial directories are not packages)."""
+    path = TUTORIALS / name / filename
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    spec = importlib.util.spec_from_file_location(
+        f"tutorial_{name.replace('-', '_')}_{Path(filename).stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

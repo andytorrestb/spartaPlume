@@ -1,25 +1,13 @@
-"""Tutorial 03's z-score rows, which tutorials 04 onward reuse."""
-import importlib.util
-from pathlib import Path
-
+"""The shared z-score rows (from tutorial 03, now in spartaplume.checking)."""
 import numpy as np
 from scipy import stats as sps
 
 from spartaplume import checking
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def tutorial_03_check():
-    spec = importlib.util.spec_from_file_location("t03_check", ROOT / "tutorials" / "03-plume" / "check.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
 
 def z_rows(z):
     report = checking.Report("z")
-    tutorial_03_check().add_z_rows(report, "density", z)
+    checking.add_z_rows(report, "density", z)
     return {r.quantity: r for r in report.rows}
 
 
@@ -45,3 +33,10 @@ def test_the_limit_is_shown_and_grows_with_the_number_of_cells():
     large = z_rows(student_t_cells(2000))["density: max |z|"].allowed
     limit = lambda text: float(text.split("<")[1].split()[0])
     assert 4.0 < limit(small) < limit(large) < 8.0
+
+
+def test_add_z_row_passes_inside_and_fails_outside_the_limit():
+    r = checking.Report("t")
+    checking.add_z_row(r, "a", 1.0 + 3.0 * 0.1, 1.0, 0.1, 5)
+    checking.add_z_row(r, "b", 1.0 + 9.0 * 0.1, 1.0, 0.1, 5)
+    assert [row.ok for row in r.rows] == [True, False]

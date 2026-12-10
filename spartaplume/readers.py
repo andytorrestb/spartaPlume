@@ -120,3 +120,26 @@ def read_dump(pattern: str) -> list[Snapshot]:
         raise FileNotFoundError(f"no dump files match {pattern}")
     snaps = [snap for f in files for snap in _read_dump_file(f)]
     return sorted(snaps, key=lambda s: s.step)
+
+
+def batches(snaps: list[Snapshot], after_step: int, n: int = 20) -> list[Snapshot]:
+    """The snapshots written after ``after_step``, which must number exactly ``n``.
+
+    A dump writes once at the step it is defined, before any averaging: that
+    snapshot (at ``after_step``, the end of the fill) is all zeros and is not a batch.
+    """
+    kept = [s for s in snaps if s.step > after_step]
+    if len(kept) != n:
+        raise IncompleteRun(f"expected {n} batches after step {after_step}, found {len(kept)}")
+    return kept
+
+
+def triangles(snap: Snapshot) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Centroids (M, 3), unit normals (M, 3) and areas (M,) from a ``dump surf`` snapshot.
+
+    The normal is SPARTA's, (v2 - v1) x (v3 - v1), from the dumped corners.
+    """
+    c = snap.columns
+    v = [np.column_stack([c[f"v{k}{a}"] for a in "xyz"]) for k in (1, 2, 3)]
+    normal = np.cross(v[1] - v[0], v[2] - v[0])
+    return (v[0] + v[1] + v[2]) / 3.0, normal / np.linalg.norm(normal, axis=1)[:, None], c["area"]
