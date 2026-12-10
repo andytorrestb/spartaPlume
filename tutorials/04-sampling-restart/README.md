@@ -42,7 +42,8 @@ the step number, the simulation time, **and the timestep size**.
 
 **What it does not, and must be given again in `in.sample`:** the random `seed`,
 `region`s, `fix`es (so the `emit/face` exit), `compute`s, `dump`s, `stats` settings,
-`variable`s, the collision model (`collide`) and surface collision models. This list
+`variable`s (so `D`, which the exit region is built from), the collision model
+(`collide`) and surface collision models. This list
 is from the `read_restart` manual page. The check confirms the two halves of it that
 matter here: every particle comes back (`Np` matches exactly), and the timestep comes
 back without being re-issued (`Dt` matches). Forgetting the `emit/face` fix would show

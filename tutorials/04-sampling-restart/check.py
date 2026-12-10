@@ -26,6 +26,7 @@ def check(run_dir: Path) -> checking.Report:
     t03 = tutorial_03()
     var = inputs.read_variables(HERE / "in.fill")
     n0, S0 = float(var["n0"]), float(var["S0"])
+    radius = 0.5 * float(inputs.read_variables(HERE / "in.sample")["D"])  # the sampling run's exit
     report = checking.Report("Tutorial 04: sampling after a restart; Pizza and ParaView")
 
     # 1. the restart carries every particle, and the timestep size
@@ -40,7 +41,7 @@ def check(run_dir: Path) -> checking.Report:
     geometry, mean, se, count = t03.batch_density(run_dir)
     keep = t03.well_sampled(geometry, count)
     t03.add_z_rows(report, "density vs Cai",
-                   (mean[keep] / n0 - t03.cai_density_ratio(geometry, keep, S0)) / (se[keep] / n0))
+                   (mean[keep] / n0 - t03.cai_density_ratio(geometry, keep, S0, radius)) / (se[keep] / n0))
 
     # 3. against tutorial 03's (unrestarted, independently seeded) run, cell by cell
     runs = Path(os.environ.get("RUNS_DIR") or Path.home() / "spartaPlume-runs")

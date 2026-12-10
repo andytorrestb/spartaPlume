@@ -53,7 +53,7 @@ def load(run_dir: Path) -> Plume:
     _, snapshots = check.snapshots_by_id(run_dir)
     batches = np.stack([s["f_avg[2]"] for s in snapshots]) / n0
     keep = check.well_sampled(g, count)
-    cai_keep = check.cai_density_ratio(g, keep, S0)
+    cai_keep = check.cai_density_ratio(g, keep, S0, D / 2)
 
     # The z = 0 layer, for the maps and profiles. Order 6 (not the check's 3) because this
     # layer includes the cells next to the exit, where order 3 is off by up to 3e-4.
@@ -61,7 +61,7 @@ def load(run_dir: Path) -> Plume:
     lo = np.column_stack([g[k][layer] for k in ("xlo", "ylo", "zlo")])
     hi = np.column_stack([g[k][layer] for k in ("xhi", "yhi", "zhi")])
     cai_layer = np.full(g["xlo"].size, np.nan)
-    cai_layer[layer] = cai.cell_average_density_ratio(lo, hi, check.EXIT_RADIUS, S0, order=6)
+    cai_layer[layer] = cai.cell_average_density_ratio(lo, hi, D / 2, S0, order=6)
     return Plume(g, batches, mean / n0, se / n0, keep, cai_keep, cai_layer, n0, S0, D)
 
 

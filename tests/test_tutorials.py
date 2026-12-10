@@ -98,3 +98,18 @@ def test_tutorial_01_particle_count_allows_only_rounding(monkeypatch):
 
     monkeypatch.setattr(module.inputs, "read_variables", ten_more)
     assert not row(module.check(run_dir), "Np at step 0").ok
+
+
+def test_tutorial_03_takes_the_exit_radius_from_D(monkeypatch):
+    # A 10 % wider exit puts about 20 % more gas on the axis: the check must see it.
+    run_dir = run_dir_or_skip("03-plume")
+    module = load_check("03-plume")
+    real = module.inputs.read_variables
+
+    def wider(path):
+        var = dict(real(path))
+        var["D"] = str(1.1 * float(var["D"]))
+        return var
+
+    monkeypatch.setattr(module.inputs, "read_variables", wider)
+    assert not module.check(run_dir).ok

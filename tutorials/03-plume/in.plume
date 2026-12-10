@@ -24,8 +24,9 @@ mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
 global             nrho ${n0} fnum 2.3e9
 
 # The exit: the part of the xlo face inside a cylinder of radius D/2 about the x axis.
+# $(0.5*v_D) is evaluated as the line is read, so the radius comes from the guarded D.
 # Kn = 100 is collisionless: no collide command.
-region             exit cylinder x 0 0 0.1 INF INF
+region             exit cylinder x 0 0 $(0.5*v_D) INF INF
 fix                in emit/face plume xlo region exit
 
 compute            bnd boundary plume n

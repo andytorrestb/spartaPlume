@@ -12,7 +12,6 @@ from spartaplume import cai, checking, inputs, params, readers, stats
 
 HERE = Path(__file__).resolve().parent
 FNUM, DT, FILL = 2.3e9, 1.0e-5, 500
-EXIT_RADIUS = 0.1
 OUTFLOW = ("c_bnd[1][1]", "c_bnd[2][1]", "c_bnd[4][1]", "c_bnd[6][1]")  # xlo, xhi, yhi, zhi
 
 
@@ -42,10 +41,10 @@ def well_sampled(geometry: dict, mean_count: np.ndarray) -> np.ndarray:
     return (geometry["xlo"] >= 0.25) & (mean_count >= 10.0)
 
 
-def cai_density_ratio(geometry: dict, keep: np.ndarray, S0: float) -> np.ndarray:
+def cai_density_ratio(geometry: dict, keep: np.ndarray, S0: float, exit_radius: float) -> np.ndarray:
     lo = np.column_stack([geometry[k][keep] for k in ("xlo", "ylo", "zlo")])
     hi = np.column_stack([geometry[k][keep] for k in ("xhi", "yhi", "zhi")])
-    return cai.cell_average_density_ratio(lo, hi, EXIT_RADIUS, S0)
+    return cai.cell_average_density_ratio(lo, hi, exit_radius, S0)
 
 
 FALSE_ALARM = 1e-3  # the chance that a correct run fails the max |z| row
@@ -73,6 +72,7 @@ def check(run_dir: Path) -> checking.Report:
     study = params.load_study()
     var = inputs.read_variables(HERE / "in.plume")
     n0, T0, S0 = float(var["n0"]), float(var["T0"]), float(var["S0"])
+    radius = 0.5 * float(var["D"])  # the input's exit region is built from D the same way
     blocks = readers.read_log_stats(run_dir / "log.sparta")
     if len(blocks) != 2:
         raise readers.IncompleteRun(f"expected a fill and a sampling run in the log, found {len(blocks)}")
@@ -81,7 +81,7 @@ def check(run_dir: Path) -> checking.Report:
 
     # 1. insertion rate: particles added per step vs the drifting Maxwellian's flux
     added = sample["f_in[1]"][1:]          # row 1 is the run's setup row
-    area = math.pi * EXIT_RADIUS ** 2 / 4.0  # the quarter disk
+    area = math.pi * radius ** 2 / 4.0  # the quarter disk
     expected = cai.inflow_rate(n0, T0, S0, study.gas.mass_kg, area) * DT / FNUM
     band = 4.0 * math.sqrt(expected / added.size)
     report.add("particles added per step", added.mean(), expected, f"within {band:.2f} (Poisson)",
@@ -104,7 +104,7 @@ def check(run_dir: Path) -> checking.Report:
     geometry, mean, se, mean_count = batch_density(run_dir)
     keep = well_sampled(geometry, mean_count)
     started = time.perf_counter()
-    z = (mean[keep] / n0 - cai_density_ratio(geometry, keep, S0)) / (se[keep] / n0)
+    z = (mean[keep] / n0 - cai_density_ratio(geometry, keep, S0, radius)) / (se[keep] / n0)
     add_z_rows(report, "density vs Cai", z)
     report.note(f"{int(keep.sum())} cells compared (xlo >= 0.25 m, mean count >= 10); "
                 f"with 20 batches z is a Student t with 19 dof, rms 1.06 expected; "

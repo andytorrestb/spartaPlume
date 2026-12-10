@@ -16,7 +16,7 @@ bash tutorials/03-plume/run.sh && python tutorials/03-plume/check.py   # about 1
 ```
 mixture   plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
 global    nrho ${n0} fnum 2.3e9
-region    exit cylinder x 0 0 0.1 INF INF
+region    exit cylinder x 0 0 $(0.5*v_D) INF INF
 fix       in emit/face plume xlo region exit
 ```
 
@@ -29,8 +29,11 @@ fix       in emit/face plume xlo region exit
   the molecules that cross. That is n·F·A with F = √(kT/2πm)·[e^(−S²) + √π S (1 + erf S)].
   It is the same exit condition as uniGasFoam's nozzle patch in plate-unigas-2 and as
   Cai's model. `spartaplume.cai.inflow_rate` computes it.
-- **`region exit cylinder x 0 0 0.1 INF INF`** is an infinite cylinder about the x axis,
-  radius 0.1 m = D/2. With `region exit`, a particle is added only if its position on
+- **`region exit cylinder x 0 0 $(0.5*v_D) INF INF`** is an infinite cylinder about the
+  x axis, radius D/2 = 0.1 m. `$(...)` is an *immediate* expression: SPARTA evaluates it
+  as it reads the line, so the radius comes from the guarded variable `D`. A hand-typed
+  0.1 would escape the physics guard (`tests/test_physics_guard.py` requires every exit
+  region to use `D`). With `region exit`, a particle is added only if its position on
   the face lies inside the cylinder. The face is cut **particle by particle**, so the
   exit is a true disk, not a staircase of 5 cm cells.
 

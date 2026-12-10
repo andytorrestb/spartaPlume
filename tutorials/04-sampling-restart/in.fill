@@ -20,7 +20,7 @@ species            ar.species Ar
 mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
 global             nrho ${n0} fnum 2.3e9
 
-region             exit cylinder x 0 0 0.1 INF INF
+region             exit cylinder x 0 0 $(0.5*v_D) INF INF
 fix                in emit/face plume xlo region exit
 timestep           1.0e-5
 

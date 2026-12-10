@@ -11,3 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
                          ids=lambda p: p.parent.name + "/" + p.name)
 def test_tutorial_inputs_carry_the_study_physics(path):
     assert inputs.check_physics(path, params.load_study()) == []
+
+
+EXIT_INPUTS = [p for p in sorted(ROOT.glob("tutorials/*/in.*"))
+               if "region" in p.read_text(encoding="utf-8")]
+
+
+@pytest.mark.parametrize("path", EXIT_INPUTS, ids=lambda p: p.parent.name + "/" + p.name)
+def test_the_exit_radius_comes_from_the_guarded_diameter(path):
+    # A hand-typed radius would escape the guard: it must be derived from D.
+    regions = [line for line in path.read_text(encoding="utf-8").splitlines()
+               if line.split("#")[0].split()[:2] == ["region", "exit"]]
+    assert regions, "no exit region"
+    assert all("v_D" in line or "${D}" in line for line in regions), regions
+    assert "D" in inputs.read_variables(path)
