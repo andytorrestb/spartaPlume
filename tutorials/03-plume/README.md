@@ -106,6 +106,37 @@ error bar is estimated from 20 batches): rms about 1.06, and essentially never a
 6. A real disagreement shows up as a large rms or a few huge |z|. Cells within
 0.25 m of the exit, and cells averaging fewer than 10 particles, are left out.
 
+## The figures
+
+```bash
+python tutorials/03-plume/plot.py   # about 20 s; writes three PNGs to $RUNS_DIR/03-plume/figures
+```
+
+- **`axis_and_profiles.png`.** The density along the axis against Cai's, both as cell
+  averages. Cai's value *on* the axis itself is drawn as well, to show why cell
+  averages are needed. Below it, the ratio magnified to ±0.5 %, then three
+  profiles across the plume.
+- **`field.png`.** SPARTA and Cai side by side in the z = 0 layer, and each compared
+  cell's z-score.
+- **`statistics.png`.** Every compared cell, SPARTA against Cai, and the histogram
+  of their z-scores against the Student t they should follow.
+
+**Neighbouring cells share molecules, so their errors are correlated.** A molecule
+heading down the axis passes through every axis cell. One batch with a few more of
+those molecules than average lifts the whole row together; the errors of neighbouring
+axis cells correlate at about 0.9. That is why the ratio panel shows a smooth row
+sitting about 1 SE low, and why the z-map has bands rather than salt-and-pepper
+noise. It is noise, not a bias. With four other random seeds (a test made while writing
+these figures), the cells within 10° of the axis read 0.9990, 1.0000, 0.9990 and
+1.0003 of Cai, and the bands fell in different places each time. Two consequences:
+
+- A cell's z-score is honest, but an average over many neighbouring cells is not
+  independent cell by cell. Its error must come from the batch-to-batch spread of the
+  average itself, which is how the ratio panel computes it.
+- Even that understates the run-to-run spread of a large region's average by about
+  1.5×. Molecules spend a noticeable part of a 5 ms batch crossing a region that
+  big, so consecutive batches are slightly correlated.
+
 ## Try this
 
 Take away the y mirror: `boundary o o ro`. Gas that would have been reflected back

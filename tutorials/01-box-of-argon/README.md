@@ -80,6 +80,18 @@ come in tutorial 02, flow in tutorial 03.
 step 0 yet. A dump writes on every multiple of its interval, including step 0. The
 check reads step 1000.
 
+## The figure
+
+```bash
+python tutorials/01-box-of-argon/plot.py    # writes $RUNS_DIR/01-box-of-argon/figures/speeds.png
+```
+
+The histogram of the step-0 speeds lies on the Maxwell distribution. The lower panel
+shows each bin's difference in units of its Poisson noise √N: about 95 % of bins
+should fall inside the gray ±2 band, and a few outside it are expected. A wrong
+temperature or mass would show as an S-shaped run of differences, all positive on
+one side of the peak and all negative on the other.
+
 ## Try this
 
 Raise `fnum` 10× (`variable Np_target equal 10000`) and rerun. There are 10 particles

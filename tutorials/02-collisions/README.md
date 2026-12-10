@@ -117,6 +117,19 @@ notes.
 4. **Cell-mean λ** against λ of the gas, within 4 standard errors of the cell-to-cell
    scatter.
 
+## The figure
+
+```bash
+python tutorials/02-collisions/plot.py      # writes $RUNS_DIR/02-collisions/figures/collisions.png
+```
+
+(a) The collisions per step, divided by the VHS rate n/(2τ) at the gas's actual n and
+T: each step scatters by about 1 %, and the 100-step means sit on 1. Step 1 is off the
+bottom of the scale, because NTC starts from an estimate of each cell's largest
+collision rate (`vremax`) and only corrects it once collisions have happened.
+(b) Each cell's mean free path divided by theory: centred on 1, with a spread of
+about 1 % that comes from each cell's sampled density.
+
 ## Try this
 
 Make the cells much too big: `create_grid 3 3 3` (3.3 mm cells, about 1.7 λ) and rerun
