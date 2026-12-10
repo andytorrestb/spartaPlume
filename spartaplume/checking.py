@@ -108,6 +108,9 @@ def max_z_limit(n_cells: int, dof: int = 19) -> float:
 
 def add_z_rows(report: Report, label: str, z: np.ndarray) -> None:
     """Pass if max |z| < max_z_limit(len(z)) and 0.8 <= rms z <= 1.3 (Student t, 19 dof: rms 1.06)."""
+    if z.size == 0:  # nothing had enough samples to compare: that is a failure, not a pass
+        report.add(f"{label}: cells compared", 0, 1, ">= 1", False)
+        return
     rms, worst = float(np.sqrt(np.mean(z ** 2))), float(np.max(np.abs(z)))
     limit = max_z_limit(z.size)
     report.add(f"{label}: max |z|", worst, 0.0, f"< {limit:.2f} ({z.size} cells)", worst < limit)

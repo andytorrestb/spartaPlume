@@ -48,3 +48,9 @@ def test_add_z_row_with_zero_error_fails_unless_exact():
     checking.add_z_row(r, "differs", 0.0, 1.0, 0.0, 5)
     checking.add_z_row(r, "equal", 1.0, 1.0, 0.0, 5)
     assert [row.ok for row in r.rows] == [False, True]
+
+
+def test_add_z_rows_with_nothing_to_compare_fails_instead_of_crashing():
+    r = checking.Report("t")
+    checking.add_z_rows(r, "density", np.array([]))
+    assert r.rows and not any(row.ok for row in r.rows)

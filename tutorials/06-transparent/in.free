@@ -1,0 +1,76 @@
+# Tutorial 06: transparent surfaces. The study's Kn = 100 free twin: the plume of
+# tutorial 05 with no plate, measured by transparent hemispheres (r = 1, 2, 4 m) and a
+# transparent virtual plate at the stand-off. Compared against Cai. SI units.
+
+seed               12345
+dimension          3
+global             comm/sort yes
+
+# The generated free-twin case this input reproduces (no plate: no Tw).
+variable case      string Kn100_free
+
+# The study's exit state at Kn = 100.
+variable Kn        equal 100.0
+variable n0        equal 6.62008e16
+variable T0        equal 300.0
+variable S0        equal 2.0
+variable U0        equal 706.953
+variable D         equal 0.2
+
+# The case's geometry: the virtual plate's stand-off, domain length and half-span.
+variable H         equal 5.0
+variable Lx        equal 7.0
+variable Ls        equal 19.07
+
+boundary           o ro ro
+create_box         0 ${Lx} 0 ${Ls} 0 ${Ls}
+# Tutorial 05's grid, with the 10 x 10 x 10 parent cells that hold the hemispheres
+# (x, y, z < 4.67 m) each split 3 x 3 x 3. A particle is checked against every surface
+# element in its cell, every step; on 05's 0.47 m cells about 2000 probe triangles share
+# one cell near the 1 m pole, and the run took 33 million checks a step. Cells a third
+# the size cut that ~11x (the cost goes as roughly the cube of the cell size). Without
+# collisions the grid does not change the answer, only the cost.
+create_grid        15 41 41 levels 2 subset 2 1*10 1*10 1*10 3 3 3
+balance_grid       rcb cell
+
+species            ar.species Ar
+mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum 2.3e10
+
+# The probes. A transparent element lets every particle through and tallies only those
+# arriving on its outward side, so each sphere and the plane come twice, with opposite
+# normals: *_outward / plane_forward count gas leaving the exit, *_inward / plane_backward
+# count gas coming back. Near the poles one grid cell holds hundreds of these triangles:
+# on this grid 400 is too few and 800 enough. surfmax (default 100) is the most one cell
+# may hold, and it must be set before read_surf.
+global             surfmax 1000
+read_surf          sphere1m_outward.surf transparent clip group probes
+read_surf          sphere1m_inward.surf  transparent clip group probes
+read_surf          sphere2m_outward.surf transparent clip group probes
+read_surf          sphere2m_inward.surf  transparent clip group probes
+read_surf          sphere4m_outward.surf transparent clip group probes
+read_surf          sphere4m_inward.surf  transparent clip group probes
+read_surf          plane_forward.surf    transparent clip group probes
+read_surf          plane_backward.surf   transparent clip group probes
+surf_collide       probe transparent
+surf_modify        probes collide probe
+
+# The exit, as in tutorial 05 (see its README for why the cylinder ends at x = 0).
+# Kn = 100 is collisionless: no collide command.
+region             exit cylinder x 0 0 $(0.5*v_D) -1.0 0.0
+fix                in emit/face plume xlo region exit
+
+timestep           1.0e-4
+stats              100
+stats_style        step cpu np nscoll nscheck f_in[1]
+
+# Fill: 60 ms, as in tutorial 05.
+run                600
+
+# Sample: the mass flow through each probe element (kg/s: norm flow drops the area),
+# averaged over 20 batches of 100 steps.
+compute            flow surf probes plume n mflux norm flow
+fix                ave ave/surf probes 1 100 100 c_flow[*] ave one
+dump               probes surf probes 100 dump.probe.* id v1x v1y v1z v2x v2y v2z v3x v3y v3z area f_ave[*]
+dump_modify        probes format float %.15g
+run                2000
