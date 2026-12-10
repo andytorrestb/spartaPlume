@@ -83,15 +83,15 @@ read the whole plume instead of 0.
 
 - **Every step, SPARTA checks each particle against every surface element in its
   cell, transparent ones included.** On tutorial 05's 0.47 m cells, the cell around
-  the pole of the 1 m sphere holds about 2000 probe triangles (the in and out copies
-  of every ring up to θ ≈ 27°). Most of the plume passes through it. The first try
+  the pole of the 1 m sphere holds about 1550 probe triangles (the in and out copies
+  of every ring up to θ ≈ 21°). Most of the plume passes through it. The first try
   of this tutorial made 33 million surface checks a step and would have taken about
   13 minutes.
-- **The fix is smaller cells where the probes are.** Checks scale as about the cube
-  of the cell size: triangles per cell go as its area, and the share of particles in
-  cut cells as its size. `create_grid ... levels 2 subset 2 1*10 1*10 1*10 3 3 3`
-  splits each of the 10 × 10 × 10 parent cells that hold the hemispheres into
-  3 × 3 × 3 children, 0.16 m across. That brings it to 3.1 million checks a step.
+- **The fix is smaller cells where the probes are**: each then holds fewer triangles,
+  and fewer particles share a cell with them. `create_grid ... levels 2 subset 2 1*10
+  1*10 1*10 3 3 3` splits each of the 10 × 10 × 10 parent cells that hold the
+  hemispheres into 3 × 3 × 3 children, 0.16 m across. That brings it to 3.1 million
+  checks a step: cells a third the size cut the checks 10.6 times.
 - **Without collisions the grid changes only the cost, never the answer**: a
   molecule's straight path does not depend on the cells it passes through.
 - **`global surfmax 1000` must come before `read_surf`.** It is the most elements one
@@ -162,8 +162,8 @@ The last run, for scale (about 2.5 minutes on 4 ranks: 32 s filling, 115 s sampl
 - outward mass rate: 9.7562e-8, 9.7562e-8 and 9.7564e-8 kg/s through the 1, 2 and 4 m
   spheres, against Cai's injected 9.7504e-8 kg/s (all within 1.7 SE; the three are
   the same molecules, so they move together);
-- dṁ/dΩ: rms z 1.05, 1.13 and 1.16; the largest |z| 2.76, 3.58 and 3.92, against a
-  limit of 5.73 for 63 bins;
+- dṁ/dΩ: rms z 1.05, 1.13 and 1.16, inside the band 0.74 to 1.43 that 63 bins allow;
+  the largest |z| 2.76, 3.58 and 3.92, against a limit of 5.73;
 - θ50 = 20.92°, 20.69°, 20.63° against Cai's 20.92°, 20.68°, 20.62°; θ90 = 39.10°,
   38.81°, 38.75° against 39.06°, 38.78°, 38.71°; each ± 0.02°;
 - capture: 99.03 % ± 0.03 % of the injected mass crosses the virtual plate, against

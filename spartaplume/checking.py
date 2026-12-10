@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import importlib.util
+import math
 import os
 import sys
 from pathlib import Path
@@ -106,15 +108,42 @@ def max_z_limit(n_cells: int, dof: int = 19) -> float:
     return float(sps.t(df=dof).isf(FALSE_ALARM / (2 * n_cells)))
 
 
+#: the rms z band every family of at least this many cells uses (see rms_z_band)
+RMS_BAND = (0.8, 1.3)
+RMS_BAND_FIXED_FROM = 200
+
+
+@functools.lru_cache(maxsize=None)
+def rms_z_band(n_cells: int, dof: int = 19) -> tuple[float, float]:
+    """The range rms z stays inside, but for FALSE_ALARM, widened from RMS_BAND as needed.
+
+    The rms of n Student-t(dof) scores is centred near sqrt(dof/(dof-2)) = 1.06 and
+    narrows as n grows. From 200 cells RMS_BAND already holds it but for less than
+    FALSE_ALARM; for fewer cells the band is widened to the FALSE_ALARM/2 quantiles on
+    each side, found by drawing 200000 families (seeded, so every check agrees).
+    """
+    if n_cells >= RMS_BAND_FIXED_FROM:
+        return RMS_BAND
+    rng = np.random.default_rng(20261210)
+    draws, chunk, rms = 200_000, max(1, 4_000_000 // n_cells), []
+    for start in range(0, draws, chunk):
+        z = rng.standard_t(dof, size=(min(chunk, draws - start), n_cells))
+        rms.append(np.sqrt(np.mean(z * z, axis=1)))
+    lo, hi = np.quantile(np.concatenate(rms), [FALSE_ALARM / 2, 1 - FALSE_ALARM / 2])
+    # rounded outwards, so the shown band is never narrower than the quantiles
+    return min(RMS_BAND[0], math.floor(100 * lo) / 100), max(RMS_BAND[1], math.ceil(100 * hi) / 100)
+
+
 def add_z_rows(report: Report, label: str, z: np.ndarray) -> None:
-    """Pass if max |z| < max_z_limit(len(z)) and 0.8 <= rms z <= 1.3 (Student t, 19 dof: rms 1.06)."""
+    """Pass if max |z| < max_z_limit(len(z)) and rms z is inside rms_z_band(len(z))."""
     if z.size == 0:  # nothing had enough samples to compare: that is a failure, not a pass
         report.add(f"{label}: cells compared", 0, 1, ">= 1", False)
         return
     rms, worst = float(np.sqrt(np.mean(z ** 2))), float(np.max(np.abs(z)))
     limit = max_z_limit(z.size)
     report.add(f"{label}: max |z|", worst, 0.0, f"< {limit:.2f} ({z.size} cells)", worst < limit)
-    report.add(f"{label}: rms z", rms, 1.0, "0.8 to 1.3", 0.8 <= rms <= 1.3)
+    lo, hi = rms_z_band(z.size)
+    report.add(f"{label}: rms z", rms, 1.0, f"{lo:g} to {hi:g}", lo <= rms <= hi)
 
 
 def add_z_row(report: Report, label: str, value: float, reference: float, se: float,

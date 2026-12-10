@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -143,3 +144,25 @@ def test_tutorial_07_catches_a_rule_it_did_not_run(monkeypatch):
     real = module.inputs.read_variables
     monkeypatch.setattr(module.inputs, "read_variables", lambda p: {**real(p), "r_div": "30.0"})
     assert not module.check(run_dir).ok
+
+
+@pytest.mark.parametrize("limit, last, warned", [("-1", 10, True), ("1", 1, False)])
+def test_tutorial_07_adapt_loop_ends_cleanly_settled_or_not(tmp_path, limit, last, warned):
+    # in.adapt's hand loop with the threshold changed. Never settling, all ten passes run
+    # and the loop says so, rather than stopping SPARTA on a loop variable 'next' has
+    # already deleted; settling at once, it stops after pass 1 without a warning.
+    if not os.access(os.environ.get("SPA", ""), os.X_OK):
+        pytest.skip("SPARTA not built (sparta/build.sh)")
+    text = (ROOT / "tutorials" / "07-amr" / "in.adapt").read_text(encoding="utf-8")
+    block = text.split("# --- Adapt by hand")[1].split("# --- Startup")[0]
+    skip = {"run", "fix", "unfix", "balance_grid", "adapt_grid"}
+    lines = [ln for ln in block.splitlines()[1:] if ln.split()[:1] and ln.split()[0] not in skip]
+    loop = re.sub(r"f_adp\[\d\]", "0", "\n".join(lines).replace('< 0.01"', f'< {limit}"'))
+    (tmp_path / "in.loop").write_text("dimension 3\ncreate_box 0 1 0 1 0 1\ncreate_grid 2 2 2\n"
+                                      + loop + "\n", encoding="utf-8")
+    r = subprocess.run([os.environ["SPA"], "-in", "in.loop", "-log", "log.loop"],
+                       cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr
+    assert f"adapt pass {last}:" in r.stdout and f"adapt pass {last + 1}:" not in r.stdout
+    assert f"after pass {last}\n" in r.stdout
+    assert ("did not settle" in r.stdout) == warned

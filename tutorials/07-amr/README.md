@@ -8,7 +8,7 @@ else, and must give the same answers.
 ```bash
 source sparta/env.sh
 bash tutorials/05-plate/run.sh && bash tutorials/06-transparent/run.sh   # if not run yet
-bash tutorials/07-amr/run.sh && python tutorials/07-amr/check.py          # about 6 minutes
+bash tutorials/07-amr/run.sh && python tutorials/07-amr/check.py          # about 5 minutes
 python tutorials/07-amr/plot.py
 ```
 
@@ -29,15 +29,18 @@ The study's spec (section 7.4) asks every cell to be no larger than
 - **λ/3** is the DSMC collision rule: a cell must be smaller than the distance a
   molecule travels between collisions, λ, or collisions pair molecules that are too
   far apart.
-- **r/20** resolves the expansion. Near the exit the gas spreads like a point source,
-  n ∝ 1/r², so it changes over a length L = r/2; r/20 is L/10. The 10 mm floor stops
-  it shrinking to nothing at the exit, but it applies to this term only: where λ is
+- **r/20** resolves the expansion. A few exit diameters out the gas spreads like a
+  point source, n ∝ 1/r², so it changes over a length L = r/2; r/20 is L/10. Closer in
+  the exit's own size matters and r/20 is only a guide. The 10 mm floor stops it
+  shrinking to nothing at the exit, but it applies to this term only: where λ is
   short, the λ term still wins.
-- **0.08 m on the plate's face** is uniGasFoam's plate-face cell size, so the two codes
-  see the reflected layer at the same resolution.
+- **0.08 m on the plate's face** is uniGasFoam's plate-face cell size. It holds only
+  the cells the face cuts through; the reflected gas in front of the face is left to
+  the λ and r/20 terms, as everywhere else.
 
-`spartaplume/amr.py` computes the same rule in Python, independently of SPARTA, and the
-check compares the two cell by cell.
+`spartaplume/amr.py` redoes the rule's arithmetic in Python, from the cell corners and
+SPARTA's λ, and the check compares the two cell by cell. λ and τ themselves are
+SPARTA's: the check does not recompute them.
 
 ## The hierarchical grid
 
@@ -75,16 +78,26 @@ compute            lam lambda/grid f_avg[2] f_avg[6] lambda tau
     cell that saw a single molecule has a "temperature" of roundoff, about 1e-14 K.
     λ grows as T^0.24 for this argon model (ω = 0.74), so it collapses. "Try this"
     below turns the gate off.
-- **`fix rule ave/grid all 100 1 100 v_ratio`** stores the ratio. `adapt_grid` reads a
+  - **The gate must not hide a dense cell.** `compute lamref lambda/grid f_avg[2] NULL
+    lambda` gives λ from the density alone, at the gas's reference temperature. The
+    check uses it, where the gate sets λ aside, to decide whether a cell is
+    collisional, and requires every collisional cell to average at least 10 particles
+    a step.
+- **`fix rule ave/grid all 100 1 100 v_ratio`** stores the ratio. Adaptation reads a
   compute or a fix, not a variable.
 
-## `adapt_grid`
+## `adapt_grid` and `fix adapt`
 
 ```
-adapt_grid  all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
+fix  adp adapt 100 all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
 ```
 
-- **Styles.** `adapt_grid` can refine by particle count (`particle`), around a surface
+- **Two commands, the same arguments.** `adapt_grid all refine coarsen ...` adapts once,
+  between runs. `fix ID adapt N all refine coarsen ...` adapts every N steps during a
+  run, and counts what it did: `f_adp[1]` is the number of cells it refined,
+  `f_adp[2]` the number of parents it coarsened. The loop below needs those counts, so
+  this input uses the fix.
+- **Styles.** Adaptation can refine by particle count (`particle`), around a surface
   (`surf`), by any per-cell value (`value`), or at random (`random`). This input uses
   `value`.
 - **`refine ... 1.0 ... thresh more`**: a cell whose ratio is more than 1 is split.
@@ -96,50 +109,71 @@ adapt_grid  all refine coarsen value f_rule 1.0 0.5 thresh more less combine max
 
 ### Why the plate face is in the ratio
 
-`adapt_grid all refine surf plate 0.08 dir 1 0 0` would refine the cells cut by the
-plate's upstream face down to 0.08 m on its own. But the next coarsening pass would
-undo it: by r/20 alone, a cell 5 m from the exit may be 0.25 m, so the 0.058 m face
-cells have ratios near 0.23, and their parents would be merged. With the face in the
-target, refining and coarsening follow one rule and agree.
+`adapt_grid all refine surf plate 0.05 dir 1 0 0` would refine the cells cut by the
+plate's upstream face on its own. Its size is a floor, not a target: a cell is split
+unless its children would be smaller than that size. With `0.08` the 0.117 m level-3 cells
+would stay, since their children are 0.058 m; reaching 0.058 m takes a value between
+0.029 and 0.058, worked out from the level sizes. Worse, the next coarsening pass
+would undo it: by r/20 alone, a cell 5 m from the exit may be 0.25 m, so the 0.058 m
+face cells have ratios near 0.23, and their parents would be merged. With the face in
+the target, refining and coarsening follow one rule and agree, and 0.08 m means
+0.08 m.
 
 ## The loop
 
 ```
 fix                dtr dt/reset 100 c_step 0.0 1
+fix                adp adapt 100 all refine coarsen value f_rule ...
+variable           settled equal 0
 variable           pass loop 10
 label              adapt_loop
+variable           npass equal ${pass}
 variable           before equal $(ngrid)
 run                100
-adapt_grid         all refine coarsen value f_rule ...
 balance_grid       rcb part
-variable           after equal $(ngrid)
-variable           change equal abs(v_after-v_before)/v_before
-if                 "${change} < 0.01" then "jump SELF adapt_done"
+variable           nref equal $(f_adp[1])
+variable           ncoarse equal $(f_adp[2])
+variable           change equal (v_nref+8*v_ncoarse)/v_before
+if                 "${change} < 0.01" then "variable settled equal 1" "jump SELF adapt_done"
 next               pass
 jump               SELF adapt_loop
 label              adapt_done
+if                 "${settled} == 0" then "print 'WARNING: the grid did not settle in 10 passes'"
+unfix              adp
+unfix              dtr
 ```
 
 - **SPARTA's input language has loops**: `label` marks a line, `jump SELF` goes back
-  to it, `next pass` steps the loop variable, and the loop ends after 10 passes.
-- **`$(ngrid)` is evaluated on the spot**: `ngrid` is the stats keyword for the number
-  of cells. `before` keeps the count before the pass.
-- **Each pass runs 100 steps**, one window of `fix avg` and `fix rule`, so `adapt_grid`
-  sees fresh averages. It stops when a pass changes fewer than 1 % of the cells.
+  to it, and `next pass` steps the loop variable. After the 10th pass `next` deletes
+  the variable and skips the `jump`, so the loop falls through to `adapt_done`; `npass`
+  keeps the count for the message printed there.
+- **`$(...)` is evaluated on the spot**: `$(ngrid)` is the number of cells now
+  (`ngrid` is a stats keyword), `$(f_adp[1])` what `fix adp` did last.
+- **Each pass runs 100 steps**, one window of `fix avg` and `fix rule`. On the last
+  of them `fix adp` adapts the grid. SPARTA calls fixes in the order they were
+  defined, and `fix adp` comes after `fix rule`, so it reads that step's ratios
+  (SPARTA refuses a `fix adapt` defined before a `fix ave/grid`).
+- **It stops when a pass changes fewer than 1 % of the cells.** A refined cell is one
+  cell changed, a coarsened parent eight. The number of cells alone would not do:
+  refining 100 cells adds 700, coarsening 100 parents removes 700, and `ngrid` stands
+  still while the grid moves.
+- **If it never settles**, the loop ends after 10 passes with a warning, and the run
+  goes on with the grid it has.
 - **`balance_grid rcb part`** shares the cells between processors so that each has
   about the same number of particles.
 
 ## The time step
 
 ```
-compute            step dt/grid all 1.0 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
+compute            step dt/grid all 0.9 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
 fix                dtr dt/reset 100 c_step 0.0 1
 ```
 
 - **`compute dt/grid`** gives each cell its own limit: 0.2 of its collision time τ, or
-  the time to cross the cell (fraction 1.0). The crossing speed, in each direction, is
-  the larger of the gas's r.m.s. velocity component and its most probable thermal
-  speed.
+  0.9 of the time to cross the cell. The crossing speed, in each direction, is the
+  larger of the gas's r.m.s. velocity component and its most probable thermal speed.
+  The check allows a whole crossing; the other 10 % is room for the averages to move
+  between the window that set the step and the one the check reads.
 - **`fix dt/reset`** sets SPARTA's one global step from those limits: with weight 0, the
   smallest. The finest cells set the step for the whole domain.
 - **It must only change the step between runs.** `fix emit/face` works out how many
@@ -208,6 +242,7 @@ Part A, on the last grid snapshot of `adapt/` (cells with flow volume):
 | largest cell on the plate's upstream face | 0.08 m | ≤ 0.08 m |
 | dt/τ, every cell with particles | 0.2 | ≤ 0.2 |
 | dt/transit, cells averaging ≥ 10 particles | 1 | ≤ 1: about one cell per step |
+| collisional cells (λ < r/2) averaging < 10 particles a step | 0 | exact |
 | `ngrid` during sampling | its first value | exact |
 
 Part B, on `plate/` and `free/`:
@@ -219,26 +254,28 @@ Part B, on `plate/` and `free/`:
   combined, √(SE₁² + SE₂²), as its SE. The runs have different seeds, so their noise is
   independent.
 
-The last run, for scale (5.5 minutes of SPARTA on 4 ranks: 1.5 adapting the grid, 1.8
-the plate, 1.9 the free twin):
+The last run, for scale (4 minutes of SPARTA on 4 ranks: 1.5 adapting the grid, 1.3
+the plate, 1.2 the free twin):
 
-- **the loop**: 25,215 → 54,090 → 96,930 → 179,810 → 209,182 → 209,182 cells; it
-  stops after pass 5, which changes nothing;
+- **the loop**: 25,215 → 54,090 → 96,930 → 179,810 → 209,182 → 209,182 cells. Pass 4
+  refines 4,196 cells, 2.3 % of the grid, so pass 5 runs; it changes nothing, and the
+  loop stops;
 - **the rule**: SPARTA's ratio and `amr`'s agree to 4e-13. No cell below level 5 is
   larger than its target. 4196 level-5 cells are, all within 0.58 m of the exit: that
   is the laptop cap, with the largest ratio 2.91 (0.029 m where the rule asks for
-  0.01 m). The λ term sets the target nowhere;
+  0.01 m). The λ term sets the target nowhere, and no cell is collisional;
 - **cells by level**: 21,090, 26,880, 29,674, 90,524 and 33,568 with flow volume. About
   two-thirds of level 4 is the two layers of 0.058 m cells at the plate's face;
-- **the step**: 3.14e-5 s. dt/τ is at most 0.062, and dt/transit at most 0.96: the
+- **the step**: 2.85e-5 s. dt/τ is at most 0.057, and dt/transit at most 0.87: the
   transit limit sets the step;
-- **the plate on the adapted grid**: rms z 0.99 (p), 1.07 (τ_y), 0.92 (τ_z), 0.92 (q);
-  F_x = 1.0744e-4 N against Cai's 1.0742e-4 N;
-- **the free twin on it**: dṁ/dΩ rms z 1.02, 0.96 and 1.16; capture 98.97 % against
+- **the plate on the adapted grid**: rms z 0.96 (p), 1.06 (τ_y), 1.06 (τ_z), 1.03 (q);
+  F_x = 1.0741e-4 N against Cai's 1.0742e-4 N;
+- **the free twin on it**: dṁ/dΩ rms z 1.09, 1.03 and 0.92; capture 98.97 % against
   Cai's 98.98 %;
-- **adapted − static**: all seven totals within 4.74 SE of 0.
+- **adapted − static**: the largest of the seven differences is 1.6 SE (the outward
+  rate through the 4 m sphere), against a limit of 4.74 SE.
 
-The free twin samples faster on the adapted grid than on tutorial 06's (84 s against
+The free twin samples faster on the adapted grid than on tutorial 06's (50 s against
 115 s). The cells the spheres pass through are 0.029, 0.058 and 0.116 m at r = 1, 2
 and 4 m (the largest level size under r/20), all smaller than 06's 0.156 m, so each
 holds fewer probe triangles.
@@ -255,25 +292,28 @@ holds fewer probe triangles.
     the face sibling needs it.
 - **`amr_vs_static.png`.** SPARTA / Cai − 1 for each of the seven totals, on the static
   and the adapted grid, with 2-SE bars.
-  - The static grid's bars are about twice as wide, and the reason is the exit, not
-    the plume. On the static grid the exit disk lies inside one 0.47 m face cell:
-    `emit/face` draws molecules over the whole face and keeps those inside the
-    cylinder, so the number kept each step is random (standard deviation about 35,
-    near Poisson's 40). On the adapted grid the exit cells, 29 mm, lie almost wholly
-    inside the disk, and the count barely varies (about 12). Both rates are
-    unbiased.
+  - For the six rates the static grid's bars are 1.2 to 2.3 times as wide, and the
+    reason is the exit, not the plume. On the static grid the exit disk lies inside
+    one 0.47 m face cell: `emit/face` draws molecules over the whole face and keeps
+    those inside the cylinder, so the number kept each step is random (standard
+    deviation about 35, near Poisson's 40). On the adapted grid the exit cells, 29 mm,
+    lie almost wholly inside the disk, and the count barely varies (about 12). Both
+    rates are unbiased.
+  - The capture fraction's bars are alike on both grids: it is one rate divided by
+    another, so the noise in how many molecules enter cancels.
 
 ## Try this
 
 Set `lam_n` to 0.0 in `in.adapt`, so that λ counts in every cell however few molecules
-it saw, and rerun. The grid hardly changes: about 600 more cells out of 209,000. But
+it saw, and rerun. The grid hardly changes: about 950 more cells out of 209,000. But
 the check shows what went wrong:
 
-- **the λ term now sets the target in about 1300 cells.** At Kn = 1, λ/3 is at least
+- **the λ term now sets the target in about 1400 cells.** At Kn = 1, λ/3 is at least
   67 mm everywhere, so there should be none;
-- **about 1850 cells count as collisional** (λ < r/2), and the emptiest of them averages
-  0.0 particles a step;
-- **"cells larger than their target, below maxlevel" FAILS, with 81.** A near-empty
+- **"collisional cells averaging < 10 particles a step" FAILS, with about 2100.** They
+  count as collisional (λ < r/2) only because their λ collapsed, and the emptiest
+  averages 0.0 particles a step;
+- **"cells larger than their target, below maxlevel" FAILS, with 88.** A near-empty
   cell's λ jumps every window, as single molecules pass through, so no grid can meet
   it: whatever the last pass refined, the next window asks for something else.
 
@@ -282,8 +322,8 @@ Restore `lam_n 1.0`.
 ## What this tutorial establishes
 
 - **Established:**
-  - SPARTA adapts the grid to the study's rule, and the result agrees with an
-    independent computation of the rule in every cell;
+  - SPARTA adapts the grid to the study's rule, and the result agrees, in every cell,
+    with the rule worked out again in Python from SPARTA's λ;
   - the step meets both limits: 0.2 of the collision time, and one cell per step;
   - tutorials 05 and 06 give the same answers on the adapted grid. With no collisions
     the grid cannot change the physics, so this checks the machinery (`read_grid`, the

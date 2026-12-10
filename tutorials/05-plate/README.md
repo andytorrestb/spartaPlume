@@ -66,8 +66,9 @@ Triangles
   particles collide with that face. Reverse the order of a solid's triangles and
   SPARTA thinks the gas is inside the plate.
 - **The file is the whole plate**, a closed box 0.25 m thick, centred on the x axis:
-  - the upstream face is tiled 80 × 40, which is 2 × 2 rectangles for each of the
-    study's 40 × 20 spanwise bands per quarter;
+  - the upstream face is tiled with 80 × 40 rectangles of two triangles each across
+    its full span: one rectangle for each of the study's 40 × 20 spanwise bands in
+    each of the plate's four quarters;
   - the back face is tiled the same way;
   - the four sides share those edge points.
 - **The box is *watertight*:** every triangle edge belongs to exactly two triangles.
@@ -173,8 +174,9 @@ mixture do to it each step. From SPARTA's documentation (`doc/compute_surf.txt`)
 | `shx shy shz` | tangential momentum given to it, Pa | along x, y, z |
 | `ke` | kinetic energy the molecules lose there, W/m² | positive heating the wall |
 
-- **Every value counts the incoming molecule and the one that leaves.** The momentum
-  and energy are differences, before minus after the collision.
+- **`n` and the two incident fluxes count only the incoming molecules.** `press`,
+  the shear and `ke` count the incoming molecule and the one that leaves: they are
+  differences, before minus after the collision.
 - **What that means for a diffuse wall:**
   - `press` is the incident normal momentum flux plus the re-emitted one;
   - `ke` is the incident energy flux minus the 2 k Tw carried away per re-emitted
@@ -211,9 +213,13 @@ The gas is collisionless, so every molecule moves in a straight line from the ex
   incident fluxes are Cai's. The re-emitted half of each load follows from the wall
   temperature alone.
 - **Two rows are exact zeros.** No molecule can reach the back face, because it
-  would have to move upstream. None can reach the sides either: to get to x between
-  5 and 5.25 m at the plate's edge, a molecule from the exit must first cross
-  x = 5 m, and there it hits the upstream face.
+  would have to move upstream. None can reach the sides either. A side faces away
+  from the axis, so a molecule can hit it only from beyond the plate's edge, moving
+  back towards the axis. In the full, unmirrored picture every molecule leaves the
+  exit within 0.1 m of the axis and flies in a straight line, so one that is beyond
+  the edge (17.07 m or 5.94 m off the axis) is moving away from the axis, and only
+  gets further out. (The reflecting y = 0 and z = 0 faces of the domain are that
+  picture's mirrors.)
 
 ## The check
 

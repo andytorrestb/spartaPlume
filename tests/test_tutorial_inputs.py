@@ -57,3 +57,21 @@ def test_the_adapt_input_uses_the_specs_starting_constants():
     got = amr.Rule(*(float(var[k]) for k in ("lam_div", "r_div", "floor", "face_m")))
     assert got == amr.RULE
     assert float(var["lam_n"]) == amr.LAMBDA_MIN_COUNT
+
+
+def test_the_adapt_loop_stops_on_cells_changed_not_on_the_net_count():
+    # Refining 100 cells and coarsening 100 parents leaves ngrid where it was: the stop
+    # must count both, from fix adapt's two counters, not compare ngrid before and after.
+    text = (ROOT / "tutorials" / "07-amr" / "in.adapt").read_text(encoding="utf-8")
+    loop = text.split("# --- Adapt by hand")[1].split("# --- Startup")[0]
+    assert "f_adp[1]" in loop and "f_adp[2]" in loop
+    assert "v_after-v_before" not in loop
+
+
+def test_the_adapt_step_leaves_a_margin_under_the_checked_transit_limit():
+    # dt/reset sets the step from one window's averages; the check judges it against a
+    # later window's. A step set at exactly one transit would pass or fail on that noise.
+    t07 = checking.tutorial_module("07-amr")
+    text = (ROOT / "tutorials" / "07-amr" / "in.adapt").read_text(encoding="utf-8")
+    [line] = [ln for ln in text.splitlines() if ln.split()[:3] == ["compute", "step", "dt/grid"]]
+    assert float(line.split()[4]) <= 0.9 * t07.DT_TRANSIT_MAX

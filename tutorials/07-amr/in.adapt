@@ -62,8 +62,13 @@ compute            T thermal/grid all plume temp
 fix                avg ave/grid all 1 100 100 c_g[*] c_T[*]
 # The local mean free path and collision time, from the averaged density and temperature.
 compute            lam lambda/grid f_avg[2] f_avg[6] lambda tau
-# Each cell's own step limit: 0.2 of its collision time, or one transit of the cell.
-compute            step dt/grid all 1.0 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
+# lambda from the density alone, at the species' reference temperature: the check uses it
+# to find collisional cells where too few particles make the temperature meaningless.
+compute            lamref lambda/grid f_avg[2] NULL lambda
+# Each cell's own step limit: 0.2 of its collision time, or 0.9 of one transit of the
+# cell. The check allows a whole transit: the 10 % is room for the averages to move
+# between the window that set the step and the one the check reads.
+compute            step dt/grid all 0.9 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
 
 # --- The rule as grid-style variables: one value per cell.
 # min(a,b) is written a*(a<=b)+b*(a>b) and max likewise. The tidier 0.5*(a+b-abs(a-b))
@@ -92,26 +97,37 @@ stats_style        step cpu dt np ngrid maxlevel ncoll f_in[1]
 run                300
 
 # --- Adapt by hand until the grid settles, at most 10 passes. Each pass runs 100 steps
-# (one window of f_avg and f_rule), then refines cells with ratio > 1 and coarsens
-# parents whose children all have ratio < 0.5 (combine max: the largest child decides).
+# (one window of f_avg and f_rule); on its last step fix adp refines cells with ratio > 1
+# and coarsens parents whose children all have ratio < 0.5 (combine max: the largest
+# child decides). fix adp is defined after fix rule, so it reads that step's ratio.
+# The loop stops once fewer than 1 % of the cells change. f_adp[1] and f_adp[2] count
+# the parents refined and coarsened: a refined cell is one cell changed, a coarsened
+# parent eight. (ngrid before and after is not enough: refining 100 cells adds 700,
+# coarsening 100 parents removes 700, and ngrid stands still while the grid moves.)
 # fix dt/reset sets the step from the cells' limits at the end of each pass. It must
 # only change the step at the end of a run: fix emit/face works out how many molecules
 # to insert per step when a run starts, and would keep inserting at the old rate.
 fix                dtr dt/reset 100 c_step 0.0 1
+fix                adp adapt 100 all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
+variable           settled equal 0
 variable           pass loop 10
 label              adapt_loop
+# 'next' deletes the loop variable after its last value: npass keeps the count.
+variable           npass equal ${pass}
 variable           before equal $(ngrid)
 run                100
-adapt_grid         all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
 balance_grid       rcb part
-variable           after equal $(ngrid)
-variable           change equal abs(v_after-v_before)/v_before
-print              "adapt pass ${pass}: ngrid ${before} -> ${after}, change ${change}"
-if                 "${change} < 0.01" then "jump SELF adapt_done"
+variable           nref equal $(f_adp[1])
+variable           ncoarse equal $(f_adp[2])
+variable           change equal (v_nref+8*v_ncoarse)/v_before
+print              "adapt pass ${pass}: ngrid ${before} -> $(ngrid), ${nref} refined, ${ncoarse} coarsened, change ${change}"
+if                 "${change} < 0.01" then "variable settled equal 1" "jump SELF adapt_done"
 next               pass
 jump               SELF adapt_loop
 label              adapt_done
-print              "adapt loop done after pass ${pass}"
+if                 "${settled} == 0" then "print 'WARNING: the grid did not settle in 10 passes'"
+print              "adapt loop done after pass ${npass}"
+unfix              adp
 unfix              dtr
 
 # --- Startup: the flow settles on the new grid, and fix adapt keeps the grid following
@@ -125,7 +141,7 @@ unfix              bal
 # --- Sampling: grid and step fixed. The dump holds what the check needs to redo the
 # rule and the step limits from scratch. buffer no: SPARTA 24Sep2025 writes idstr as
 # "0" when dumps are buffered (Dump::convert_string casts the packed id to int).
-dump               cells grid all 500 dump.grid.* id idstr xlo ylo zlo xhi yhi zhi vol f_avg[*] c_lam[*] f_rule
+dump               cells grid all 500 dump.grid.* id idstr xlo ylo zlo xhi yhi zhi vol f_avg[*] c_lam[*] c_lamref f_rule
 dump_modify        cells format float %.15g buffer no
 run                500
 write_grid         amr.grid

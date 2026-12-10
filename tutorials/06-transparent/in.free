@@ -26,10 +26,10 @@ boundary           o ro ro
 create_box         0 ${Lx} 0 ${Ls} 0 ${Ls}
 # Tutorial 05's grid, with the 10 x 10 x 10 parent cells that hold the hemispheres
 # (x, y, z < 4.67 m) each split 3 x 3 x 3. A particle is checked against every surface
-# element in its cell, every step; on 05's 0.47 m cells about 2000 probe triangles share
+# element in its cell, every step; on 05's 0.47 m cells about 1550 probe triangles share
 # one cell near the 1 m pole, and the run took 33 million checks a step. Cells a third
-# the size cut that ~11x (the cost goes as roughly the cube of the cell size). Without
-# collisions the grid does not change the answer, only the cost.
+# the size cut that 10.6 times. Without collisions the grid does not change the answer,
+# only the cost.
 create_grid        15 41 41 levels 2 subset 2 1*10 1*10 1*10 3 3 3
 balance_grid       rcb cell
 

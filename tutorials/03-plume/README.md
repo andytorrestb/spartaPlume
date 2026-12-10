@@ -110,8 +110,10 @@ than a normal distribution, and the largest of 2000 such scores is above 6 in ab
 of correct runs. So the max |z| limit grows with the number of cells: the check uses
 the value that a correct run exceeds only once in a thousand runs, 7.41 for this
 tutorial's 1,958 cells, and prints it in the "allowed" column
-(`max_z_limit` in `check.py`). A real disagreement shows up as a large rms or a few
-huge |z|. Cells within 0.25 m of the exit, and cells averaging fewer than 10 particles,
+(`max_z_limit` in `check.py`). The rms must lie between 0.8 and 1.3; a family of fewer
+than 200 scores scatters more, so it gets a wider band that a correct run again leaves
+only once in a thousand runs (`rms_z_band`, for tutorial 06's 63 bins 0.74 to 1.43).
+A real disagreement shows up as a large rms or a few huge |z|. Cells within 0.25 m of the exit, and cells averaging fewer than 10 particles,
 are left out.
 
 ## The figures

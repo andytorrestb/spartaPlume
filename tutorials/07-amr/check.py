@@ -25,6 +25,7 @@ RULE_TOLERANCE = 1e-9         # relative: SPARTA's f_rule against amr's ratio
 DT_TAU_MAX = 0.2              # dt below 0.2 of the local collision time (spec section 7.4)
 DT_TRANSIT_MAX = 1.0          # about one cell per step
 TRANSIT_MIN_PARTICLES = 10.0  # the transit limit is judged where a cell averages this many
+COLLISIONAL_MIN_PARTICLES = 10.0  # every collisional cell averages this many (spec section 7.4)
 
 T05 = checking.tutorial_module("05-plate")
 T06 = checking.tutorial_module("06-transparent")
@@ -52,6 +53,7 @@ class GridResult:
     r: np.ndarray                # cell centre's distance from the exit centre [m]
     count: np.ndarray            # particles per step, averaged over the last window
     lam: np.ndarray              # SPARTA's lambda, as dumped
+    lam_ref: np.ndarray          # SPARTA's lambda from the density alone (c_lamref)
     target: np.ndarray           # amr.target_size
     ratio: np.ndarray            # size / target, from amr
     ratio_sparta: np.ndarray     # f_rule
@@ -83,7 +85,8 @@ def analyse_grid(run_dir: Path, input_path: Path) -> GridResult:
                                          c["f_avg[4]"], c["f_avg[5]"], params.load_study().gas.mass_kg)
     return GridResult(rule, int(var["maxlevel"]), lam_n, dt, sampling["Ngrid"], lo, hi,
                       amr.level(c["idstr"]), size, np.linalg.norm((lo + hi) / 2, axis=1), count,
-                      c["c_lam[1]"], target, size / target, c["f_rule"], on_face, by_tau, by_transit)
+                      c["c_lam[1]"], c["c_lamref"], target, size / target, c["f_rule"], on_face,
+                      by_tau, by_transit)
 
 
 def add_grid_rows(report: checking.Report, g: GridResult) -> None:
@@ -103,6 +106,10 @@ def add_grid_rows(report: checking.Report, g: GridResult) -> None:
     worst_transit = float(g.by_transit[full].max()) if full.any() else math.nan
     report.add(f"dt / transit, cells averaging >= {TRANSIT_MIN_PARTICLES:g} particles: max",
                worst_transit, DT_TRANSIT_MAX, f"<= {DT_TRANSIT_MAX:g}", bool(worst_transit <= DT_TRANSIT_MAX))
+    collisional = amr.collisional_lambda(g.lam, g.lam_ref, g.count, g.lam_n) < g.r / 2
+    thin = int(np.sum(collisional & (g.count < COLLISIONAL_MIN_PARTICLES)))
+    report.add(f"collisional cells (lambda < r/2) averaging < {COLLISIONAL_MIN_PARTICLES:g} particles a step",
+               thin, 0, "exact (spec section 7.4)", thin == 0)
     report.add("ngrid during sampling", float(g.ngrid[-1]), float(g.ngrid[0]),
                "exact: the grid is fixed while sampling", bool(np.all(g.ngrid == g.ngrid[0])))
 
@@ -118,12 +125,15 @@ def grid_notes(report: checking.Report, g: GridResult) -> None:
     lam = amr.trusted_lambda(g.lam, g.count, g.lam_n)
     binds = lam / g.rule.lambda_divisor <= g.target
     report.note(f"cells where the lambda term sets the target: {int(binds.sum())}")
-    collisional = lam < g.r / 2
+    collisional = amr.collisional_lambda(g.lam, g.lam_ref, g.count, g.lam_n) < g.r / 2
     if collisional.any():
         report.note(f"collisional cells (lambda < r/2): {int(collisional.sum())}, the fewest particles "
                     f"in one {g.count[collisional].min():.1f} per step")
     else:
         report.note("collisional cells (lambda < r/2): none at this Kn")
+    hidden = collisional & (g.count < g.lam_n)
+    report.note(f"of them, cells under lam_n = {g.lam_n:g} particles a step, collisional by density "
+                f"alone: {int(hidden.sum())}")
     report.note(f"step during sampling {g.dt:.4g} s")
 
 

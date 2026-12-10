@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from spartaplume import amr, params
+from spartaplume import amr, checking, params
 
 PLATE = params.Plate(5.0, 34.14, 11.88, 0.25, 300.0)
 BIG = 1.0e20  # SPARTA's lambda for an empty cell
@@ -56,3 +56,50 @@ def test_step_limits_survive_a_roundoff_negative_temperature():
     _, by_transit = amr.step_limits(1e-5, lo, hi, np.array([1e-4]), np.array([-1e-14]),
                                     np.array([700.0**2]), np.array([0.0]), np.array([0.0]), 6.63e-26)
     assert by_transit[0] == pytest.approx(1e-5 / (0.02 / 700.0))
+
+
+def test_collisional_lambda_falls_back_to_density_alone_where_lambda_is_gated():
+    # Where too few particles make SPARTA's lambda untrustworthy, the density-only lambda
+    # (at the reference temperature) still says whether the cell is collisional.
+    lam = np.array([0.003, 0.003, 0.003])
+    lam_ref = np.array([0.05, 0.05, 0.05])
+    got = amr.collisional_lambda(lam, lam_ref, np.array([0.5, 1.0, 2.0]), 1.0)
+    assert got.tolist() == [0.05, 0.003, 0.003]
+
+
+def grid_result(**changes):
+    """Tutorial 07's check module and a four-cell GridResult in which every row passes."""
+    t07 = checking.tutorial_module("07-amr")
+    n = 4
+    lo = np.array([[0.95, 0.3, 0.0]] * n)
+    base = dict(rule=amr.RULE, maxlevel=5, lam_n=1.0, dt=1e-5, ngrid=np.array([4, 4]),
+                lo=lo, hi=lo + 0.02, level=np.full(n, 3), size=np.full(n, 0.02),
+                r=np.full(n, 1.0), count=np.full(n, 50.0), lam=np.full(n, 5.0),
+                lam_ref=np.full(n, 5.0), target=np.full(n, 0.05), ratio=np.full(n, 0.4),
+                ratio_sparta=np.full(n, 0.4), on_face=np.ones(n, bool),
+                by_tau=np.full(n, 0.01), by_transit=np.full(n, 0.5))
+    base.update(changes)
+    return t07, t07.GridResult(**base)
+
+
+def collisional_row(t07, g):
+    report = checking.Report("t")
+    t07.add_grid_rows(report, g)
+    [row] = [r for r in report.rows if r.quantity.startswith("collisional cells")]
+    return row
+
+
+def test_07_check_passes_when_every_collisional_cell_is_well_sampled():
+    t07, g = grid_result(lam=np.array([5.0, 5.0, 5.0, 0.1]), lam_ref=np.array([5.0, 5.0, 5.0, 0.1]))
+    row = collisional_row(t07, g)
+    assert row.ok and row.sparta == 0
+
+
+def test_07_check_fails_a_collisional_cell_the_lambda_gate_hid():
+    # Half a particle a step: the gate sets its lambda aside, but its density alone
+    # makes it collisional (0.01 m < r/2), and 10 particles a step is the spec's floor.
+    t07, g = grid_result(count=np.array([50.0, 50.0, 50.0, 0.5]),
+                         lam=np.array([5.0, 5.0, 5.0, 1e-6]),
+                         lam_ref=np.array([5.0, 5.0, 5.0, 0.01]))
+    row = collisional_row(t07, g)
+    assert not row.ok and row.sparta == 1

@@ -47,6 +47,18 @@ def trusted_lambda(lam: np.ndarray, count: np.ndarray, min_count: float = LAMBDA
     return np.where(np.asarray(count, dtype=float) >= min_count, np.asarray(lam, dtype=float), BIG)
 
 
+def collisional_lambda(lam: np.ndarray, lam_ref: np.ndarray, count: np.ndarray,
+                       min_count: float = LAMBDA_MIN_COUNT) -> np.ndarray:
+    """The lambda that decides whether a cell is collisional (lambda < r/2).
+
+    ``lam`` where the cell averaged at least ``min_count`` particles per step. Elsewhere
+    trusted_lambda sets SPARTA's lambda aside, but the cell may still be dense: ``lam_ref``,
+    lambda from the density alone at the gas's reference temperature, decides there.
+    """
+    return np.where(np.asarray(count, dtype=float) >= min_count, np.asarray(lam, dtype=float),
+                    np.asarray(lam_ref, dtype=float))
+
+
 def cell_size(lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
     """The mean of each cell's three edge lengths [m]."""
     return np.mean(np.asarray(hi, dtype=float) - np.asarray(lo, dtype=float), axis=1)
