@@ -7,6 +7,7 @@ delivered as a ladder of tutorials, each teaching one SPARTA concept on the way 
 study.
 
 Design: [docs/superpowers/specs/2026-12-09-sparta-plate-study-design.md](docs/superpowers/specs/2026-12-09-sparta-plate-study-design.md).
+Where it stands and what comes next: [docs/STATUS.md](docs/STATUS.md).
 `rarefiedPlume` must sit beside this repository (or set `RAREFIEDPLUME_DIR`); it is
 read, never modified. The tutorials were tested against the rarefiedPlume commit in
 [data/rarefiedplume-commit](data/rarefiedplume-commit), and every check prints the

@@ -15,7 +15,7 @@
 - SPARTA 24Sep2025 from `MS_Thesis/sparta.tar.gz`. Built with `cmake/presets/mpi_big.cmake` (`-DSPARTA_BIGBIG`, 64-bit cell IDs); binary `spa_mpi_big`.
 - Physics values come from `rarefiedPlume/cases/plate-unigas-2` (`baseCase/case.yaml`, `study.yaml`) through `spartaplume.params`. A hand-typed value in a tutorial input is held to them by the physics guard (relative tolerance 1e-4).
 - `rarefiedPlume` is never modified: no `pip install -e` of it, no files written into it.
-- Built and run in WSL's own filesystem: build in `~/spartaPlume-build`, runs in `~/spartaPlume-runs/<tutorial>`; the repository stays at `/mnt/c/Users/andy9/Dev/MS_Thesis/spartaPlume`.
+- Built and run in WSL's own filesystem: build in `~/spartaPlume-build`, runs in `~/spartaPlume-runs/<tutorial>`; the repository stays on the Windows side, under `/mnt/c/`.
 - Tutorials 00–04 run on the laptop in minutes each, on `NP` ranks (default 4).
 - Each tutorial folder is `README.md` (the lesson), `in.<name>`, `run.sh` and `check.py`. `check.py` exits non-zero on a wrong answer and prints what it compared; the README states what is and is not established.
 - Tutorial inputs are hand-written SPARTA. No Python generates or wraps them.
@@ -62,7 +62,7 @@ spartaPlume/
 ```
 
 Every command below runs **in WSL**, from the repository root
-(`cd /mnt/c/Users/andy9/Dev/MS_Thesis/spartaPlume`), after `source sparta/env.sh`.
+(its `/mnt/c/...` path in WSL), after `source sparta/env.sh`.
 
 ---
 
