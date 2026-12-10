@@ -21,7 +21,7 @@ variable n_batches           index 20          # batches in the sampling window
 variable resume              index 0           # 1: carry on from the newest restart file
 variable stop_s              index 1.0e9       # wall-clock seconds after which a segment stops
 variable halt_sample_batches index 1000000000  # smoke only: stop after this many batches
-variable bench_steps         index 0           # > 0: rerun a restart for this many steps, then quit
+variable bench_steps         index 0           # > 0: rerun a restart for this many steps, then stop
 
 # The resolution rule's constants: tutorial 07's (spartaplume.amr.RULE holds the same).
 variable lam_div   equal 3.0      # lambda term: lambda / 3
@@ -81,7 +81,7 @@ read_restart       restart.* balance rcb part
 # A new random stream for every segment: the same seed would replay the first one's.
 seed               $(v_seed0+step)
 # What the first segment decided: the stage, the end of startup, and once sampling
-# has begun, the batch length B and the sampling start S0.
+# has begun, the batch length B and the sampling start S_start.
 include            legs.in
 
 label              setup
@@ -192,15 +192,15 @@ unfix              bal
 unfix              wall
 
 # --- The sampling window, decided once: n_batches batches of B steps (B a multiple of
-# 100, the averaging windows of f_avg), starting at S0, the next multiple of B. The grid
+# 100, the averaging windows of f_avg), starting at S_start, the next multiple of B. The grid
 # and the step are fixed from here on.
 variable           B equal $(100*ceil(v_sample_transits*v_transit/(dt*100*v_n_batches)))
-variable           S0 equal $(v_B*ceil(step/v_B))
-if                 "${S0} > $(step)" then "run ${S0} upto"
+variable           S_start equal $(v_B*ceil(step/v_B))
+if                 "${S_start} > $(step)" then "run ${S_start} upto"
 print              "variable stage string sampling" file legs.in
 print              "variable t_startup_end equal ${t_startup_end}" append legs.in
 print              "variable B equal ${B}" append legs.in
-print              "variable S0 equal ${S0}" append legs.in
+print              "variable S_start equal ${S_start}" append legs.in
 # The end-of-startup restart: a later segment, or the cluster's bench, starts here.
 write_restart      restart.*
 
@@ -208,7 +208,7 @@ write_restart      restart.*
 # resumed segment never overwrites an earlier one's; each dump also writes one empty
 # snapshot at that step, before any averaging, which the check skips.
 label              sampling
-variable           S_end equal ${S0}+${n_batches}*${B}
+variable           S_end equal ${S_start}+${n_batches}*${B}
 # --- begin free
 # The mass flow through each probe element (kg/s: norm flow drops the area).
 compute            flow surf probes plume n mflux norm flow

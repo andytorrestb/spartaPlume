@@ -159,9 +159,19 @@ def test_08_what_a_restart_does_not_carry_comes_after_setup(kind):
 def test_08_the_sampling_window_is_decided_once(kind):
     lines = code_lines(T08 / f"{kind}.body")
     lo, hi = lines.index("label startup_done"), lines.index("label sampling")
-    for name in ("B", "S0"):
+    for name in ("B", "S_start"):
         where = [k for k, line in enumerate(lines) if line.split()[:2] == ["variable", name]]
         assert where and all(lo < k < hi for k in where), name
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_bodies_never_redefine_the_case_physics(kind):
+    # The case input sets these (S0 is the speed ratio); a body that reused a name would
+    # change the case for every line after it, and for a check that reads both files.
+    case = next(c for c, k in CASES08.items() if k == kind)
+    physics = set(inputs.read_variables(T08 / f"in.{case}"))
+    defined = {line.split()[1] for line in code_lines(T08 / f"{kind}.body") if line.startswith("variable ")}
+    assert physics & defined == set()
 
 
 @pytest.mark.parametrize("kind", KINDS08)
