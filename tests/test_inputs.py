@@ -41,3 +41,18 @@ def test_guarded_variable_with_another_style_is_refused(tmp_path):
     f.write_text("variable Kn equal 100.0\nvariable n0 index 6.6e16\n")
     assert inputs.check_physics(f, params.load_study()) == [
         "n0: guarded value must be defined as 'variable n0 equal <number>', got style 'index'"]
+
+
+def test_named_case_with_matching_geometry_passes():
+    assert inputs.check_physics(FIX / "in.guard_case_good", params.load_study()) == []
+
+
+def test_named_case_with_wrong_geometry_lists_each_problem():
+    problems = inputs.check_physics(FIX / "in.guard_case_bad", params.load_study())
+    assert {p.split(":")[0] for p in problems} == {"Lx", "Tw", "Kn"}
+
+
+def test_geometry_without_a_case_is_a_problem(tmp_path):
+    path = tmp_path / "in.x"
+    path.write_text("variable H equal 5.0\n")
+    assert inputs.check_physics(path, params.load_study()) == ["H: defined without 'variable case string <name>'"]

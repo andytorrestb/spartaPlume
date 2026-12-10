@@ -10,10 +10,13 @@ import re
 from pathlib import Path
 
 GUARDED = ("Kn", "n0", "T0", "S0", "U0", "D")
+# Geometry held to the generated case the input names with `variable case string <name>`.
+CASE_GUARDED = ("H", "Lx", "Ls", "Tw", "Py", "Pz")
 TOLERANCE = 1e-4
 
 _VARIABLE = re.compile(r"^\s*variable\s+(\S+)\s+equal\s+(.+?)\s*$")
 _ANY_STYLE = re.compile(r"^\s*variable\s+(\S+)\s+(\S+)")
+_STRING = re.compile(r"^\s*variable\s+(\S+)\s+string\s+(.+?)\s*$")
 _LITERAL = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
 
 
@@ -37,11 +40,21 @@ def read_variables(path) -> dict[str, str]:
     return found
 
 
-def _mismatch(name: str, got: float, want: float) -> str | None:
+def read_strings(path) -> dict[str, str]:
+    """Name to value, for every ``variable NAME string VALUE`` line (quotes removed)."""
+    found = {}
+    for line in _lines(path):
+        match = _STRING.match(line)
+        if match:
+            found[match.group(1)] = match.group(2).strip("\"'")
+    return found
+
+
+def _mismatch(name: str, got: float, want: float, source: str = "plate-unigas-2") -> str | None:
     rel = abs(got - want) / abs(want)
     if rel <= TOLERANCE:
         return None
-    return (f"{name}: {got:.6g} in the input, {want:.6g} from plate-unigas-2 "
+    return (f"{name}: {got:.6g} in the input, {want:.6g} from {source} "
             f"(relative difference {rel:.1e} > 1e-4)")
 
 
@@ -53,12 +66,12 @@ def check_physics(path, study) -> list[str]:
     # checks below, which read only equal-style lines.
     for line in _lines(path):
         match = _ANY_STYLE.match(line)
-        if match and match.group(1) in GUARDED and match.group(2) != "equal":
+        if match and match.group(1) in GUARDED + CASE_GUARDED and match.group(2) != "equal":
             name, style = match.groups()
             problems.append(f"{name}: guarded value must be defined as "
                             f"'variable {name} equal <number>', got style {style!r}")
     values: dict[str, float] = {}
-    for name in GUARDED:
+    for name in GUARDED + CASE_GUARDED:
         if name not in raw:
             continue
         if _LITERAL.match(raw[name]):
@@ -86,6 +99,40 @@ def check_physics(path, study) -> list[str]:
             problem = _mismatch(name, got, study.exit_number_density(kn))
         else:
             problem = _mismatch(name, got, fixed[name])
+        if problem:
+            problems.append(problem)
+    return problems + _case_problems(path, values)
+
+
+def _case_problems(path, values: dict[str, float]) -> list[str]:
+    """The named case's rules: geometry, and Kn, must equal the generated case's."""
+    from spartaplume import params
+
+    name = read_strings(path).get("case")
+    if name is None:
+        return [f"{var}: defined without 'variable case string <name>'"
+                for var in CASE_GUARDED if var in values]
+    try:
+        case = params.load_case(name)
+    except params.CaseNotFound as err:
+        return [f"case: {err}"]
+    source = f"case {name}"
+    want = {"H": case.standoff_m, "Lx": case.x_max_m, "Ls": case.half_span_m}
+    if case.plate is not None:
+        want.update(Tw=case.plate.temperature_K, Py=case.plate.size_y_m / 2,
+                    Pz=case.plate.size_z_m / 2)
+    problems = []
+    for var in CASE_GUARDED:
+        if var not in values:
+            continue
+        if var not in want:
+            problems.append(f"{var}: {source} is a free twin and has no plate")
+            continue
+        problem = _mismatch(var, values[var], want[var], source)
+        if problem:
+            problems.append(problem)
+    if "Kn" in values:
+        problem = _mismatch("Kn", values["Kn"], case.knudsen, source)
         if problem:
             problems.append(problem)
     return problems

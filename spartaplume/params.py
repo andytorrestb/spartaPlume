@@ -114,3 +114,100 @@ def load_study() -> Study:
         standoffs_over_D=tuple(int(z) for z in sweep["standoffs_over_D"]),
         case_config=cfg,
     )
+
+
+CASES = STUDY / "Cases"
+
+
+class CaseNotFound(FileNotFoundError):
+    """A generated plate-unigas-2 case is not where we looked."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Plate:
+    """The whole plate, centred on the x axis; its upstream face is at ``standoff_m``."""
+
+    standoff_m: float
+    size_y_m: float
+    size_z_m: float
+    thickness_m: float
+    temperature_K: float
+
+
+@dataclasses.dataclass(frozen=True)
+class Plane:
+    """A virtual plate (free twins): the rectangle |y| <= half_y_m, |z| <= half_z_m at x = x_m."""
+
+    x_m: float
+    half_y_m: float
+    half_z_m: float
+
+
+@dataclasses.dataclass(frozen=True)
+class Bands:
+    """``n`` equal bands from ``lo_m`` to ``hi_m``: the plate maps' tiling in one direction."""
+
+    lo_m: float
+    hi_m: float
+    n: int
+
+
+@dataclasses.dataclass(frozen=True)
+class Case:
+    """One generated plate-unigas-2 case: its exit Knudsen number and its geometry."""
+
+    name: str
+    knudsen: float
+    plate: Plate | None
+    x_max_m: float
+    half_span_m: float
+    sphere_radii_m: tuple[float, ...]
+    n_theta_bins: int
+    theta_max_deg: float
+    planes: tuple[Plane, ...]
+    bands_y: Bands
+    bands_z: Bands
+
+    @property
+    def standoff_m(self) -> float:
+        """The plate's stand-off, or the virtual plate's for a free twin."""
+        return self.plate.standoff_m if self.plate is not None else self.planes[0].x_m
+
+
+def load_case(name: str) -> Case:
+    """Read ``Cases/<name>/case.yaml``, written by rarefiedPlume's ``generate_cases.py``."""
+    import yaml
+
+    path = rarefiedplume_dir() / CASES / name / "case.yaml"
+    if not path.is_file():
+        raise CaseNotFound(
+            f"{path} does not exist: case {name!r} has not been generated. Run "
+            f"generate_cases.py in {path.parents[2]} (rarefiedPlume is read-only to "
+            f"spartaPlume: generate the cases there yourself).")
+    cfg = yaml.safe_load(path.read_text())
+    domain, diag = cfg["domain"], cfg["plate_diagnostics"]
+    if float(domain["y_half_m"]) != float(domain["z_half_m"]):
+        raise ValueError(f"{path}: y_half_m {domain['y_half_m']} != z_half_m {domain['z_half_m']}; "
+                         f"the tutorials assume a square cross-section")
+    p = cfg.get("plate")
+    plate = None if p is None else Plate(
+        float(p["standoff_m"]), float(p["size_y_m"]), float(p["size_z_m"]),
+        float(p["thickness_m"]), float(p["temperature_K"]))
+
+    def bands(b) -> Bands:
+        return Bands(float(b[0]), float(b[1]), int(b[2]))
+
+    return Case(
+        name=name,
+        knudsen=float(cfg["exit"]["knudsen"]),
+        plate=plate,
+        x_max_m=float(domain["x_max_m"]),
+        half_span_m=float(domain["y_half_m"]),
+        sphere_radii_m=tuple(float(r) for r in diag["sphere_radii_m"]),
+        n_theta_bins=int(diag["n_theta_bins"]),
+        theta_max_deg=float(diag["theta_max_deg"]),
+        planes=tuple(Plane(float(q["x_m"]), float(q["half_y_m"]), float(q["half_z_m"]))
+                     for q in diag.get("planes") or ()),
+        bands_y=bands(diag["bands_y"]),
+        bands_z=bands(diag["bands_z"]),
+    )

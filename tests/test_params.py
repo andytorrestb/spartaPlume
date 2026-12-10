@@ -46,3 +46,22 @@ def test_rarefiedplume_commit_is_the_checkouts_head():
     head = subprocess.run(["git", "-C", str(params.rarefiedplume_dir()), "rev-parse", "HEAD"],
                           capture_output=True, text=True, check=True).stdout.strip()
     assert params.rarefiedplume_commit() == head
+
+
+def test_load_case_reads_the_generated_plate_case():
+    c = params.load_case("Kn100_zD25")
+    assert (c.knudsen, c.x_max_m, c.half_span_m, c.standoff_m) == (100.0, 7.0, 19.07, 5.0)
+    assert c.plate == params.Plate(5.0, 34.14, 11.88, 0.25, 300.0)
+    assert (c.sphere_radii_m, c.n_theta_bins, c.theta_max_deg, c.planes) == ((1.0, 2.0, 4.0), 90, 90.0, ())
+    assert (c.bands_y, c.bands_z) == (params.Bands(0.0, 17.07, 40), params.Bands(0.0, 5.94, 20))
+
+
+def test_load_case_reads_the_free_twin():
+    c = params.load_case("Kn100_free")
+    assert c.plate is None and c.planes == (params.Plane(5.0, 17.07, 5.94),) and c.standoff_m == 5.0
+
+
+def test_missing_case_names_the_path_and_the_generator():
+    with pytest.raises(params.CaseNotFound) as err:
+        params.load_case("Kn7_zD25")
+    assert "Kn7_zD25" in str(err.value) and "generate_cases.py" in str(err.value)
