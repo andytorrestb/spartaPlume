@@ -2,9 +2,9 @@
 
 **Concept:** getting results out of SPARTA, and splitting a run in two. Tutorial 03's
 plume again, now filled in one run, saved to a **restart file**, and sampled in a
-second run. The check confirms that the restart changes nothing, and that SPARTA's own
-post-processing (Pizza.py), this repository's readers and ParaView all see the same
-numbers.
+second run. The check confirms that the restart changes nothing, that SPARTA's own
+post-processing (Pizza.py) reads exactly the numbers this repository's readers do, and
+that the ParaView files are written.
 
 ```bash
 source sparta/env.sh
@@ -106,9 +106,12 @@ To look at it in ParaView 6.1 on Windows:
 
 ## What this tutorial establishes
 
-- **Established:** a run survives a restart without changing the answer (exactly the
-  same particles and timestep, the same Cai density, the same density as an
-  unrestarted run), and Pizza, `spartaplume.readers` and ParaView all read the same
-  numbers.
-- **Not established:** restarts of **adapted** grids, and of runs with surfaces
-  (plan 2: tutorials 05–07).
+- **Established:** a run survives a restart without changing the answer: the same
+  particle count and timestep size, a density that matches Cai, and a density that
+  matches an unrestarted run with a different seed, cell by cell within the
+  statistical error. Pizza and `spartaplume.readers` read bit-for-bit the same numbers
+  from a dump.
+- **Not established:** that the restarted particles are the *same* particles (only
+  their number is compared); that ParaView shows the same numbers (the check confirms
+  the files are written and non-empty, not their contents: look at them, as above);
+  restarts of **adapted** grids, and of runs with surfaces (plan 2: tutorials 05–07).
