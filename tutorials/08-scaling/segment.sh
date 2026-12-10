@@ -5,7 +5,7 @@
 # one resumes from the newest restart.* file. Every ARG goes on to SPARTA after run.args
 # (-var NAME VALUE ...), so a job can add its own, e.g. -var stop_s <seconds it may run>.
 # Exit codes:
-#     0  the pilot has finished (the input wrote "finished")
+#     0  the pilot has finished (the input wrote "finished"), in this segment or before it
 #     3  it halted with progress: the newest restart is later than before; run it again
 #     1  anything else: the segment made no progress, or the case cannot start
 set -euo pipefail
@@ -23,6 +23,12 @@ if [ "${#inputs[@]}" -ne 1 ]; then
     exit 1
 fi
 input="$(basename "${inputs[0]}")"
+if [ -e "$RUN/finished" ]; then
+    # A job queued past the end: resuming would redo batches, and could rewrite the
+    # final grid from fresh, empty averages.
+    echo "$RUN: already $(cat "$RUN/finished"); nothing to run"
+    exit 0
+fi
 
 # newest_restart: the largest step among the restart.<step> files, or -1 if none.
 newest_restart() {

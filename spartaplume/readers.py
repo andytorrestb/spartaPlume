@@ -24,12 +24,17 @@ def _numbers(line: str) -> list[float] | None:
         return None
 
 
-def read_log_stats(path) -> list[dict[str, np.ndarray]]:
+def read_log_stats(path, partial: bool = False) -> list[dict[str, np.ndarray]]:
     """One dict per ``run`` block of a SPARTA log, keyed by the stats header words.
 
     A header is the line right before the first numeric row, with as many words as
     the row has numbers. The block runs until its ``Loop time`` line; warnings and
     other non-numeric lines inside it are skipped.
+
+    A log that ends inside a run, or holds no finished run, is incomplete. With
+    ``partial`` it is read anyway: a last block without its ``Loop time`` line is kept
+    with the rows it has, and a log with no stats at all gives an empty list (a killed
+    or failed job's log, which a later job's segment has replaced).
     """
     blocks: list[dict[str, np.ndarray]] = []
     header: list[str] | None = None
@@ -52,9 +57,11 @@ def read_log_stats(path) -> list[dict[str, np.ndarray]]:
                 header, rows = words, [values]
         previous = line
     if header is not None:
+        if partial:
+            return blocks + [{h: np.array(col) for h, col in zip(header, zip(*rows))}]
         raise IncompleteRun(f"{path}: the last stats block has no 'Loop time' line, "
                             "so the run did not finish")
-    if not blocks:
+    if not blocks and not partial:
         raise IncompleteRun(f"{path}: no finished run (no stats block ending in 'Loop time')")
     return blocks
 

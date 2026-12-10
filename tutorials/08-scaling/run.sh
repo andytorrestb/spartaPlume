@@ -3,7 +3,8 @@
 # restart files (segment.sh), so that one run can span many cluster jobs.
 #     bash run.sh                  the laptop smoke: every case in $CASES (default: all
 #                                  four), coarsened by run.args, in three segments that
-#                                  must halt in startup, halt in sampling, then finish
+#                                  must halt in startup, halt in sampling, then finish;
+#                                  a folder holding a full run that has begun is refused
 #     bash run.sh --prepare-full   only prepare the case folders at full resolution, for
 #                                  the cluster; a case that has started is refused
 #                                  (FORCE=1 prepares it again, deleting that run)
@@ -44,6 +45,19 @@ refuse_started() {
     fi
 }
 
+# refuse_full_run CASE: stop, rather than let the smoke empty a folder holding a
+# full-resolution run (run.args without "mode smoke") that has begun.
+refuse_full_run() {
+    local dir="$top/$1"
+    if [ "${FORCE:-0}" != 1 ] && [ -e "$dir/run.args" ] && ! grep -q -- "-var mode smoke" "$dir/run.args" \
+        && { compgen -G "$dir/restart.*" > /dev/null || compgen -G "$dir/log.seg*" > /dev/null \
+             || [ -e "$dir/finished" ]; }; then
+        echo "$dir holds a full-resolution run that has begun: the smoke will not delete it." >&2
+        echo "FORCE=1 runs the smoke there anyway, deleting that run." >&2
+        exit 1
+    fi
+}
+
 # smoke_args CASE: the laptop smoke's overrides. fnum is tutorial 05's weight, 2.3e10 at
 # Kn = 100, scaled with the case's density, so every case holds about as many particles.
 smoke_args() {
@@ -76,6 +90,7 @@ elif [ $# -gt 0 ]; then
 fi
 
 require_spa
+for case in "${cases[@]}"; do refuse_full_run "$case"; done
 for case in "${cases[@]}"; do prepare "$case" "$(smoke_args "$case")"; done
 for case in "${cases[@]}"; do
     expect 3 "$case" -var stop_s 1                  # halts at the first startup check

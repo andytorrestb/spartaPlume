@@ -151,6 +151,15 @@ fix       wall halt 100 v_wallnow > ${stop_s} error soft
 - **Superseded batches.** A job killed after its last restart leaves batches past that
   restart. The next segment redoes them, and the check takes each batch from the
   latest segment that wrote it.
+- **A killed job's log.** Its run never printed its `Loop time` line. The check reads
+  its rows up to the step the next segment resumed from, and leaves its time out of
+  the cost. `stats_modify flush yes` sends every row to the log as it is printed, so a
+  kill loses none. Only the last segment must have finished. A segment that failed
+  before its first step, printing no stats, is passed over.
+- **A restart cut short.** A job killed while writing a restart leaves a truncated
+  newest `restart.*`. The next segment cannot read it, and `segment.sh` reports no
+  progress. Delete that file and run `segment.sh` again: it resumes from the restart
+  before.
 - **The final grid** is dumped once, at `S_end`, by a dump defined with `N = S_end`
   inside the sampling run. A separate `run` after it would be skipped if a halt fired
   on the last step.
@@ -214,10 +223,15 @@ no target and dt/τ ≤ 0.057. So 07 keeps its values and its results.
   - Its exit code: 0 finished; 3 halted with a newer restart, so run it again; 1 no
     progress. It also refuses to start fresh in a folder whose first segment failed
     before any restart.
+  - On a finished case it exits 0 at once, without starting SPARTA. A chain of jobs
+    queued past the end therefore does no harm: resuming a finished run would redo
+    its last batches, and could rewrite the final grid from empty averages.
 - **`bash run.sh --prepare-full`** prepares the four folders at full resolution, with
   an empty `run.args`, for the cluster. It refuses a folder that holds a restart or
   `finished` file: a started run is worth more than a fresh one. `FORCE=1` overrides.
-  The smoke always starts its folders afresh.
+  The smoke starts its folders afresh, but refuses one holding a full-resolution run
+  that has begun (a `run.args` without `mode smoke`, beside a restart, a log or
+  `finished`). `FORCE=1` overrides that too.
 
 ## The check, row by row
 
@@ -229,8 +243,8 @@ For each case, every row prefixed with its name:
 | cells at `maxlevel` still larger than their target | 0 | exact | a note |
 | particles read at each resume minus those written there | 0 | exact | row |
 | Np(S_end) − Np(S_start) against inserted − left, from `flows` | equal | exact | row |
-| segments whose stats rows sum to zero `ncoll` | 0 | exact | row |
-| stationarity z of each batch series | 0 | \|z\| ≤ `max_z_limit(all series, dof = n − 2)` | a note |
+| segments that took steps but whose stats rows sum to zero `ncoll` | 0 | exact | row |
+| stationarity z of each batch series but Np | 0 | \|z\| ≤ `max_z_limit(those series, dof = n − 2)` | a note |
 | resumes in startup and in sampling, the fewer of the two | 1 | ≥ 1 | smoke only |
 
 - **The resume row** compares the first stats row of each segment with the row the
@@ -239,9 +253,13 @@ For each case, every row prefixed with its name:
   Np gained or lost entered through the exit or left through an outflow face.
 - **The `ncoll` row** catches a resumed segment that forgot `collide`.
 - **Stationarity**: each batch series' second half against its first, in standard
-  errors. The series are F_x, Q, ṁ_inc and Np for the plates, and the outward flow
-  through the 4 m sphere, the forward flow through the virtual plate and Np for the
-  free twins.
+  errors. The series are F_x, Q and ṁ_inc for the plates, and the outward flow
+  through the 4 m sphere and the forward flow through the virtual plate for the free
+  twins.
+- **Np is shown, not judged.** Its z is a note, and it is plotted. Np at a batch's end
+  is one instant of a count whose particles stay in the domain for several batches.
+  So neighbouring values are correlated, and the halves test, which assumes
+  independent batches, would fail runs that are steady.
 - **What smoke mode turns into notes, and why.** At `maxlevel 4` the cells near the exit
   are capped. At the smoke's weight the Kn = 0.1 plume's collisional cells hold too
   few particles. Six batches are too few to judge stationarity. The values still
@@ -276,7 +294,8 @@ For each case, every row prefixed with its name:
   is larger than its target. Face cells are 0.0582 m, under 0.08. dt/τ is at most
   0.0011 at Kn = 100 and 0.180 at Kn = 0.1; dt/transit is at most 0.90 and 0.15.
 - **Not judged (smoke).**
-  - Stationarity |z| at most 1.95, against 16.93.
+  - Stationarity |z| at most 1.85, against 15.54. Np's, a note in every mode, at most
+    1.95.
   - Collisional cells under 10 particles a step: 116 and 19 at Kn = 0.1.
   - Capped cells: 4,196 per case.
 - **Cost on this laptop.**

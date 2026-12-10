@@ -124,6 +124,9 @@ variable           stepnow equal step
 
 stats              100
 stats_style        step cpu dt time np ngrid maxlevel ncoll f_in[1]
+# Each row reaches the log at once: a job killed mid-run keeps every row it printed,
+# which the check reads up to the step the next segment resumed from.
+stats_modify       flush yes
 
 if                 "${bench_steps} > 0" then "jump SELF bench"
 if                 "${resume} == 1" then "jump SELF ${stage}"

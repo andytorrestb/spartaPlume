@@ -21,6 +21,16 @@ def test_truncated_log_is_incomplete(tmp_path):
         readers.read_log_stats(tmp_path / "log")
 
 
+def test_partial_read_keeps_the_rows_of_an_unfinished_run(tmp_path):
+    # A killed job's log: its finished runs, then rows with no Loop time line.
+    text = (FIX / "log.free.mpi_1").read_text()
+    (tmp_path / "log").write_text(text + text.split("Loop time")[0])
+    first, unfinished = readers.read_log_stats(tmp_path / "log", partial=True)
+    assert list(unfinished["Step"]) == list(first["Step"])
+    (tmp_path / "error").write_text("ERROR: Cannot open restart file\n")
+    assert readers.read_log_stats(tmp_path / "error", partial=True) == []
+
+
 def test_read_dump_grid():
     snaps = readers.read_dump(str(FIX / "dump.grid.*"))
     assert [s.step for s in snaps] == [500, 1000] and snaps[0].kind == "CELLS"

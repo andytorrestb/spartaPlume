@@ -206,6 +206,14 @@ def test_08_bodies_end_at_the_end_of_the_file_never_quit(kind):
 
 
 @pytest.mark.parametrize("kind", KINDS08)
+def test_08_stats_reach_the_log_at_once_so_a_killed_job_keeps_its_rows(kind):
+    # The check reads a killed segment's rows up to the next resume; SPARTA buffers the
+    # log unless told to flush, and a restart does not carry the setting.
+    lines = code_lines(T08 / f"{kind}.body")
+    assert lines.index("stats_modify flush yes") > lines.index("label setup")
+
+
+@pytest.mark.parametrize("kind", KINDS08)
 def test_08_flows_records_the_net_change_a_step(kind):
     # fix ave/time writes %g (6 digits), so a batch mean of ~1e5 insertions a step cannot
     # give the batch's total to the particle; the net change, near zero, can.

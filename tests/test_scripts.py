@@ -104,6 +104,27 @@ def test_segment_exits_0_once_finished(tmp_path):
     assert r.returncode == 0, r.stderr
 
 
+def test_segment_does_not_rerun_a_finished_case(tmp_path):
+    # A chain of jobs queued past the end: resuming a finished run would redo batches and
+    # could rewrite dump.grid.<S_end> from fresh, empty averages.
+    case = case_folder(tmp_path)
+    (case / "finished").write_text("finished at step 2100\n")
+    (case / "restart.2100").write_text("")
+    r = segment(case, fake_mpirun(tmp_path, "touch ran"))
+    assert r.returncode == 0, r.stderr
+    assert not (case / "ran").exists() and not list(case.glob("log.seg*"))
+
+
+def test_smoke_refuses_to_delete_a_full_run_that_has_begun(tmp_path):
+    assert prepare_full(tmp_path).returncode == 0
+    restart = tmp_path / "08-scaling" / "Kn100_free" / "restart.5000"
+    restart.write_text("")
+    env = dict(fake_mpirun(tmp_path), RUNS_DIR=str(tmp_path), CASES="Kn100_free")
+    r = subprocess.run(["bash", "tutorials/08-scaling/run.sh"], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert r.returncode != 0 and "full-resolution run" in r.stderr
+    assert restart.exists()
+
+
 def test_segment_that_makes_no_progress_fails(tmp_path):
     case = case_folder(tmp_path)
     (case / "restart.500").write_text("")
