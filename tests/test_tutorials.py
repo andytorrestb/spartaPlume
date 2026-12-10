@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TUTORIALS = ["00-build-and-run", "01-box-of-argon", "02-collisions", "03-plume", "04-sampling-restart",
              "05-plate",
              "06-transparent",
-             "07-amr"]                  # each later task appends its folder, in order
+             "07-amr",
+             "08-scaling"]              # each later task appends its folder, in order
 
 
 #: the user's own runs, as sparta/env.sh set them before any test ran
@@ -55,6 +57,7 @@ PLOTS = {
     "05-plate": ["plate_maps.png", "plate_profiles.png"],
     "06-transparent": ["angular.png"],
     "07-amr": ["grid.png", "amr_vs_static.png"],
+    "08-scaling": ["history.png"],
 }
 
 
@@ -177,3 +180,44 @@ def test_tutorial_08_smoke_resumes_in_startup_and_in_sampling():
     starts = [int(readers.read_log_stats(case / f"log.seg0{k}")[0]["Step"][0]) for k in (1, 2, 3)]
     s_start = int(float(inputs.read_variables(case / "legs.in")["S_start"]))
     assert (case / "finished").exists() and starts[0] == 0 and starts[1] < s_start <= starts[2]
+
+
+def copy_08(tmp_path):
+    """The session's tutorial 08 run, copied so a test can damage it."""
+    src = run_dir_or_skip("08-scaling")
+    return Path(shutil.copytree(src, tmp_path / "08-scaling"))
+
+
+def shift_first_np(log, delta):
+    """Add delta to Np in the log's first stats row, as if a resume read other particles."""
+    lines = log.read_text().splitlines(keepends=True)
+    head = next(k for k, line in enumerate(lines) if line.split()[:1] == ["Step"])
+    column = lines[head].split().index("Np")
+    words = lines[head + 1].split()
+    words[column] = str(int(words[column]) + delta)
+    lines[head + 1] = " ".join(words) + "\n"
+    log.write_text("".join(lines))
+
+
+def test_tutorial_08_catches_particles_lost_at_a_resume(tmp_path):
+    run = copy_08(tmp_path)
+    shift_first_np(run / "Kn100_free" / "log.seg02", -1)
+    report = load_check("08-scaling").check(run)
+    assert not row(report, "Kn100_free: particles read at each resume minus particles written there").ok
+
+
+def test_tutorial_08_refuses_a_missing_batch(tmp_path):
+    run = copy_08(tmp_path)
+    v = inputs.read_variables(run / "Kn100_free" / "legs.in")
+    victim = next((run / "Kn100_free").glob(f"dump.probe.s*.{int(float(v['S_start']) + 2 * float(v['B']))}"))
+    victim.unlink()
+    with pytest.raises(readers.IncompleteRun):
+        load_check("08-scaling").check(run)
+
+
+def test_tutorial_08_full_mode_judges_what_smoke_mode_notes(tmp_path):
+    run = copy_08(tmp_path)
+    vars_ = run / "Kn100_zD25" / "run.vars"
+    vars_.write_text(vars_.read_text().replace("string smoke", "string full"))
+    report = load_check("08-scaling").check(run)
+    assert any(r.quantity == "Kn100_zD25: cells at maxlevel still larger than their target" for r in report.rows)

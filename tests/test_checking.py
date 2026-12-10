@@ -37,3 +37,13 @@ def test_main_for_says_when_rarefiedplume_is_the_tested_commit(tmp_path, capsys,
     checking.main_for(passing, "x", ["check.py", str(tmp_path)])
     out = capsys.readouterr().out
     assert f"rarefiedPlume {params.tested_commit()[:7]}" in out and "differs" not in out
+
+
+def test_demote_moves_matching_rows_to_notes_and_keeps_the_rest():
+    r = checking.Report("t")
+    r.add("A: capped", 3, 0, "exact", False)
+    r.add("B: kept", 1, 1, "exact", True)
+    assert r.demote("A: capped", "smoke run at maxlevel 4") == 1
+    assert [row.quantity for row in r.rows] == ["B: kept"] and r.ok
+    assert "not judged: smoke run at maxlevel 4" in r.notes[-1]
+    assert r.notes[-1].startswith("A: capped: 3 (reference 0, allowed exact)")

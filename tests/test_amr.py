@@ -77,7 +77,7 @@ def grid_result(**changes):
                 r=np.full(n, 1.0), count=np.full(n, 50.0), lam=np.full(n, 5.0),
                 lam_ref=np.full(n, 5.0), target=np.full(n, 0.05), ratio=np.full(n, 0.4),
                 ratio_sparta=np.full(n, 0.4), on_face=np.ones(n, bool),
-                by_tau=np.full(n, 0.01), by_transit=np.full(n, 0.5))
+                by_tau=np.full(n, 0.01), by_transit=np.full(n, 0.5), has_plate=True)
     base.update(changes)
     return t07, t07.GridResult(**base)
 
@@ -117,3 +117,35 @@ def test_exit_level_is_set_by_lambda_at_kn_0p1():
 
 def test_exit_fnum_counts_twenty_particles_in_that_cell():
     assert amr.exit_fnum(1.0e20, 1.0e3, (0.4, 0.4, 0.4)) == pytest.approx(1.0e20 * 0.064 / 8**6 / 20)
+
+
+def test_a_free_twin_has_no_plate_face_row():
+    t07, g = grid_result(has_plate=False, on_face=np.zeros(4, bool))
+    report = checking.Report("t")
+    t07.add_grid_rows(report, g)
+    assert report.rows and not any("plate's upstream face" in row.quantity for row in report.rows)
+
+
+def test_grid_rows_and_notes_carry_their_prefix():
+    t07, g = grid_result()
+    report = checking.Report("t")
+    t07.add_grid_rows(report, g, prefix="Kn1_zD25: ")
+    t07.grid_notes(report, g, prefix="Kn1_zD25: ")
+    assert all(row.quantity.startswith("Kn1_zD25: ") for row in report.rows)
+    assert all(note.startswith("Kn1_zD25: ") for note in report.notes)
+
+
+def test_grid_from_columns_is_the_rule_redone_on_dumped_columns():
+    # One cell 2 cm across at r = 1 m, far from any plate: target r/20 = 5 cm.
+    t07 = checking.tutorial_module("07-amr")
+    columns = {"xlo": np.array([0.99]), "ylo": np.array([0.0]), "zlo": np.array([0.0]),
+               "xhi": np.array([1.01]), "yhi": np.array([0.02]), "zhi": np.array([0.02]),
+               "vol": np.array([8e-6]), "idstr": np.array(["1-2-3"]),
+               "f_avg[1]": np.array([50.0]), "f_avg[3]": np.array([300.0]), "f_avg[4]": np.array([300.0]),
+               "f_avg[5]": np.array([300.0]), "f_avg[6]": np.array([300.0]),
+               "c_lam[1]": np.array([5.0]), "c_lam[2]": np.array([1e-3]), "c_lamref": np.array([5.0]),
+               "f_rule": np.array([0.4])}
+    g = t07.grid_from_columns(amr.RULE, 5, 1.0, None, 1e-6, np.array([1, 1]), columns)
+    assert not g.has_plate and not g.on_face.any()
+    assert g.target[0] == pytest.approx(np.linalg.norm([1.0, 0.01, 0.01]) / 20)
+    assert g.level[0] == 3 and g.dt == 1e-6

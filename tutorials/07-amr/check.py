@@ -60,81 +60,94 @@ class GridResult:
     on_face: np.ndarray
     by_tau: np.ndarray           # dt / tau
     by_transit: np.ndarray       # dt / transit
+    has_plate: bool              # a plate case: its upstream face has a row of its own
+
+
+def grid_from_columns(rule: amr.Rule, maxlevel: int, lam_n: float, plate: params.Plate | None, dt: float,
+                      ngrid: np.ndarray, columns: dict[str, np.ndarray]) -> GridResult:
+    """The rule redone on one grid snapshot's columns (``dump grid ... f_avg[*] c_lam[*] ...``).
+
+    ``dt`` is the step during sampling and ``ngrid`` the cell count at each sampling stats
+    row; ``plate`` is None for a free twin. Pure, so tutorial 08 reuses it on its own files.
+    """
+    flow = columns["vol"] > 0                             # cells inside the plate hold no gas
+    c = {k: v[flow] for k, v in columns.items()}
+    lo = np.column_stack([c["xlo"], c["ylo"], c["zlo"]])
+    hi = np.column_stack([c["xhi"], c["yhi"], c["zhi"]])
+    size = amr.cell_size(lo, hi)
+    count = c["f_avg[1]"]
+    target = amr.target_size(lo, hi, amr.trusted_lambda(c["c_lam[1]"], count, lam_n), plate, rule)
+    if plate is not None:
+        on_face = ((lo[:, 0] <= plate.standoff_m) & (plate.standoff_m <= hi[:, 0])
+                   & (lo[:, 1] <= plate.size_y_m / 2) & (lo[:, 2] <= plate.size_z_m / 2))
+    else:
+        on_face = np.zeros(len(lo), dtype=bool)
+    by_tau, by_transit = amr.step_limits(dt, lo, hi, c["c_lam[2]"], c["f_avg[6]"], c["f_avg[3]"],
+                                         c["f_avg[4]"], c["f_avg[5]"], params.load_study().gas.mass_kg)
+    return GridResult(rule, int(maxlevel), lam_n, dt, np.asarray(ngrid), lo, hi,
+                      amr.level(c["idstr"]), size, np.linalg.norm((lo + hi) / 2, axis=1), count,
+                      c["c_lam[1]"], c["c_lamref"], target, size / target, c["f_rule"], on_face,
+                      by_tau, by_transit, plate is not None)
 
 
 def analyse_grid(run_dir: Path, input_path: Path) -> GridResult:
     var = inputs.read_variables(input_path)
     rule = amr.Rule(*(float(var[k]) for k in ("lam_div", "r_div", "floor", "face_m")))
     case = params.load_case(inputs.read_strings(input_path)["case"])
-    lam_n = float(var["lam_n"])
-
     sampling = readers.read_log_stats(run_dir / "log.sparta")[-1]
-    dt = float(sampling["Dt"][-1])
-    c = readers.read_dump(str(run_dir / "dump.grid.*"))[-1].columns
-    flow = c["vol"] > 0                                   # cells inside the plate hold no gas
-    c = {k: v[flow] for k, v in c.items()}
-    lo = np.column_stack([c["xlo"], c["ylo"], c["zlo"]])
-    hi = np.column_stack([c["xhi"], c["yhi"], c["zhi"]])
-    size = amr.cell_size(lo, hi)
-    count = c["f_avg[1]"]
-    target = amr.target_size(lo, hi, amr.trusted_lambda(c["c_lam[1]"], count, lam_n), case.plate, rule)
-    p = case.plate
-    on_face = ((lo[:, 0] <= p.standoff_m) & (p.standoff_m <= hi[:, 0])
-               & (lo[:, 1] <= p.size_y_m / 2) & (lo[:, 2] <= p.size_z_m / 2))
-    by_tau, by_transit = amr.step_limits(dt, lo, hi, c["c_lam[2]"], c["f_avg[6]"], c["f_avg[3]"],
-                                         c["f_avg[4]"], c["f_avg[5]"], params.load_study().gas.mass_kg)
-    return GridResult(rule, int(var["maxlevel"]), lam_n, dt, sampling["Ngrid"], lo, hi,
-                      amr.level(c["idstr"]), size, np.linalg.norm((lo + hi) / 2, axis=1), count,
-                      c["c_lam[1]"], c["c_lamref"], target, size / target, c["f_rule"], on_face,
-                      by_tau, by_transit)
+    columns = readers.read_dump(str(run_dir / "dump.grid.*"))[-1].columns
+    return grid_from_columns(rule, int(var["maxlevel"]), float(var["lam_n"]), case.plate,
+                             float(sampling["Dt"][-1]), sampling["Ngrid"], columns)
 
 
-def add_grid_rows(report: checking.Report, g: GridResult) -> None:
+def add_grid_rows(report: checking.Report, g: GridResult, prefix: str = "") -> None:
+    """The grid's rows; ``prefix`` labels them when several grids share a report (tutorial 08)."""
     gap = float(np.max(np.abs(g.ratio_sparta - g.ratio) / g.ratio))
-    report.add("f_rule against amr's ratio: max relative difference", gap, 0.0,
+    report.add(f"{prefix}f_rule against amr's ratio: max relative difference", gap, 0.0,
                f"<= {RULE_TOLERANCE:g}: the same rule, computed twice", gap <= RULE_TOLERANCE)
     too_big = int(np.sum((g.ratio > 1.0) & (g.level < g.maxlevel)))
-    report.add("cells larger than their target, below maxlevel", too_big, 0, "exact", too_big == 0)
-    face = float(g.size[g.on_face].max()) if g.on_face.any() else math.nan
-    report.add("largest cell on the plate's upstream face [m]", face, g.rule.face_m,
-               f"<= {g.rule.face_m:g}", bool(face <= g.rule.face_m))
+    report.add(f"{prefix}cells larger than their target, below maxlevel", too_big, 0, "exact", too_big == 0)
+    if g.has_plate:
+        face = float(g.size[g.on_face].max()) if g.on_face.any() else math.nan
+        report.add(f"{prefix}largest cell on the plate's upstream face [m]", face, g.rule.face_m,
+                   f"<= {g.rule.face_m:g}", bool(face <= g.rule.face_m))
     occupied = g.count > 0
     worst_tau = float(g.by_tau[occupied].max())
-    report.add("dt / tau, cells with particles: max", worst_tau, DT_TAU_MAX, f"<= {DT_TAU_MAX:g}",
+    report.add(f"{prefix}dt / tau, cells with particles: max", worst_tau, DT_TAU_MAX, f"<= {DT_TAU_MAX:g}",
                worst_tau <= DT_TAU_MAX)
     full = g.count >= TRANSIT_MIN_PARTICLES
     worst_transit = float(g.by_transit[full].max()) if full.any() else math.nan
-    report.add(f"dt / transit, cells averaging >= {TRANSIT_MIN_PARTICLES:g} particles: max",
+    report.add(f"{prefix}dt / transit, cells averaging >= {TRANSIT_MIN_PARTICLES:g} particles: max",
                worst_transit, DT_TRANSIT_MAX, f"<= {DT_TRANSIT_MAX:g}", bool(worst_transit <= DT_TRANSIT_MAX))
     collisional = amr.collisional_lambda(g.lam, g.lam_ref, g.count, g.lam_n) < g.r / 2
     thin = int(np.sum(collisional & (g.count < COLLISIONAL_MIN_PARTICLES)))
-    report.add(f"collisional cells (lambda < r/2) averaging < {COLLISIONAL_MIN_PARTICLES:g} particles a step",
+    report.add(f"{prefix}collisional cells (lambda < r/2) averaging < {COLLISIONAL_MIN_PARTICLES:g} particles a step",
                thin, 0, "exact (spec section 7.4)", thin == 0)
-    report.add("ngrid during sampling", float(g.ngrid[-1]), float(g.ngrid[0]),
+    report.add(f"{prefix}ngrid during sampling", float(g.ngrid[-1]), float(g.ngrid[0]),
                "exact: the grid is fixed while sampling", bool(np.all(g.ngrid == g.ngrid[0])))
 
 
-def grid_notes(report: checking.Report, g: GridResult) -> None:
+def grid_notes(report: checking.Report, g: GridResult, prefix: str = "") -> None:
     levels = np.bincount(g.level, minlength=g.maxlevel + 1)[1:]
-    report.note("flow cells by level: " + ", ".join(f"{i + 1}: {n}" for i, n in enumerate(levels))
+    report.note(f"{prefix}flow cells by level: " + ", ".join(f"{i + 1}: {n}" for i, n in enumerate(levels))
                 + f" ({g.size.size} in all)")
     capped = (g.ratio > 1.0) & (g.level >= g.maxlevel)
     if capped.any():
-        report.note(f"{int(capped.sum())} cells at maxlevel {g.maxlevel} are still larger than their "
-                    f"target (largest ratio {g.ratio[capped].max():.2f}): the laptop cap")
+        report.note(f"{prefix}{int(capped.sum())} cells at maxlevel {g.maxlevel} are still larger than their "
+                    f"target (largest ratio {g.ratio[capped].max():.2f}): maxlevel stops them")
     lam = amr.trusted_lambda(g.lam, g.count, g.lam_n)
     binds = lam / g.rule.lambda_divisor <= g.target
-    report.note(f"cells where the lambda term sets the target: {int(binds.sum())}")
+    report.note(f"{prefix}cells where the lambda term sets the target: {int(binds.sum())}")
     collisional = amr.collisional_lambda(g.lam, g.lam_ref, g.count, g.lam_n) < g.r / 2
     if collisional.any():
-        report.note(f"collisional cells (lambda < r/2): {int(collisional.sum())}, the fewest particles "
+        report.note(f"{prefix}collisional cells (lambda < r/2): {int(collisional.sum())}, the fewest particles "
                     f"in one {g.count[collisional].min():.1f} per step")
     else:
-        report.note("collisional cells (lambda < r/2): none at this Kn")
+        report.note(f"{prefix}collisional cells (lambda < r/2): none at this Kn")
     hidden = collisional & (g.count < g.lam_n)
-    report.note(f"of them, cells under lam_n = {g.lam_n:g} particles a step, collisional by density "
+    report.note(f"{prefix}of them, cells under lam_n = {g.lam_n:g} particles a step, collisional by density "
                 f"alone: {int(hidden.sum())}")
-    report.note(f"step during sampling {g.dt:.4g} s")
+    report.note(f"{prefix}step during sampling {g.dt:.4g} s")
 
 
 def _static(run_dir: Path, tutorial: str) -> Path:

@@ -113,7 +113,24 @@ def test_08_bodies_differ_only_inside_their_fences():
 def test_08_bodies_carry_tutorial_07s_rule(kind):
     v = inputs.read_variables(T08 / f"{kind}.body")
     assert amr.Rule(*(float(v[k]) for k in ("lam_div", "r_div", "floor", "face_m"))) == amr.RULE
-    assert float(v["lam_n"]) == 1.0
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_trusts_lambda_only_where_cells_average_two_particles_a_step(kind):
+    # One molecule that stays in a cell for a whole window averages exactly 1 particle a
+    # step and has a temperature of roundoff, so its lambda collapses: 07's gate of 1
+    # trusted it (tutorial 08's Kn = 0.1 smoke found 15 such cells per case).
+    assert float(inputs.read_variables(T08 / f"{kind}.body")["lam_n"]) == 2.0
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_step_leaves_a_margin_under_both_checked_limits(kind):
+    # As tutorial 07's transit margin: the step is set from one window and judged on a
+    # later one. At Kn = 0.1 the collision time sets it, so it needs the margin too.
+    t07 = checking.tutorial_module("07-amr")
+    [line] = [l for l in code_lines(T08 / f"{kind}.body") if l.split()[:3] == ["compute", "step", "dt/grid"]]
+    transit, collision = float(line.split()[4]), float(line.split()[5])
+    assert transit <= 0.9 * t07.DT_TRANSIT_MAX and collision <= 0.9 * t07.DT_TAU_MAX
 
 
 @pytest.mark.parametrize("kind", KINDS08)
@@ -186,6 +203,16 @@ def test_08_bodies_end_at_the_end_of_the_file_never_quit(kind):
     # segment would look like a crash; every path jumps to the last line instead.
     lines = code_lines(T08 / f"{kind}.body")
     assert not any(line.split()[0] == "quit" for line in lines) and lines[-1] == "label end"
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_flows_records_the_net_change_a_step(kind):
+    # fix ave/time writes %g (6 digits), so a batch mean of ~1e5 insertions a step cannot
+    # give the batch's total to the particle; the net change, near zero, can.
+    lines = code_lines(T08 / f"{kind}.body")
+    assert "variable net equal v_inj-v_out" in lines
+    [flows] = [line for line in lines if line.startswith("fix flows ave/time")]
+    assert flows.split()[6:9] == ["v_inj", "v_out", "v_net"]
 
 
 def test_08_plate_samples_tutorial_05s_columns():

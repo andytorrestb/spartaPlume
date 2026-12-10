@@ -28,7 +28,9 @@ variable lam_div   equal 3.0      # lambda term: lambda / 3
 variable r_div     equal 20.0     # geometric term: r / 20 ...
 variable floor     equal 0.01     # ... but never below 10 mm (this term only)
 variable face_m    equal 0.08     # cells on the plate's upstream face: 0.08 m
-variable lam_n     equal 1.0      # lambda counts only where cells average >= 1 particle a step
+variable lam_n     equal 2.0      # lambda counts only where cells average >= 2 particles a step
+# 07 uses 1. A molecule that stays in a cell for a whole window averages exactly 1 and
+# has a temperature of roundoff, so its lambda collapses; at Kn = 0.1 that happens.
 
 # One transit: the time the exit speed takes to cross the domain (plate-unigas-2's unit).
 variable transit   equal v_Lx/v_U0
@@ -89,7 +91,10 @@ compute            T thermal/grid all plume temp
 fix                avg ave/grid all 1 100 100 c_g[*] c_T[*]
 compute            lam lambda/grid f_avg[2] f_avg[6] lambda tau
 compute            lamref lambda/grid f_avg[2] NULL lambda
-compute            step dt/grid all 0.9 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
+# 0.18 of the collision time, not the spec's 0.2: the step is set from one window and
+# checked on a later one, so it keeps the 10 % room the transit limit (0.9) keeps.
+# At Kn = 1 (tutorial 07) the transit limit binds and this never mattered.
+compute            step dt/grid all 0.9 0.18 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
 compute            cell property/grid all xlo ylo zlo xhi yhi zhi
 variable           size   grid (c_cell[4]-c_cell[1]+c_cell[5]-c_cell[2]+c_cell[6]-c_cell[3])/3.0
 variable           r      grid sqrt((0.5*(c_cell[1]+c_cell[4]))^2+(0.5*(c_cell[2]+c_cell[5]))^2+(0.5*(c_cell[3]+c_cell[6]))^2)
@@ -109,6 +114,9 @@ fix                rule ave/grid all 100 1 100 v_ratio
 compute            bnd boundary plume n
 variable           inj equal f_in[1]
 variable           out equal c_bnd[1][1]+c_bnd[2][1]+c_bnd[4][1]+c_bnd[6][1]
+# Their difference, the change in Np a step, is what the check sums: fix ave/time
+# writes 6 digits, too few for a batch's total of inj or out, never for this.
+variable           net equal v_inj-v_out
 # The wall clock: seconds since SPARTA started. fix halt's own tlimit times only the
 # current run command, and this run is many short run commands.
 variable           wallnow equal wall
@@ -203,7 +211,7 @@ fix                ave ave/surf plate 1 ${B} ${B} c_loads[*] ave one
 dump               plate surf plate ${B} dump.plate.s$(step).* id v1x v1y v1z v2x v2y v2z v3x v3y v3z area f_ave[*]
 dump_modify        plate format float %.15g
 # --- end plate
-fix                flows ave/time 1 ${B} ${B} v_inj v_out file flows.s$(step).txt
+fix                flows ave/time 1 ${B} ${B} v_inj v_out v_net file flows.s$(step).txt
 # The grid at the end, written once at S_end from inside the run: a run after it would
 # be skipped if a halt fired on the last step. buffer no: see tutorial 07's in.adapt.
 dump               cells grid all ${S_end} dump.grid.* id idstr xlo ylo zlo xhi yhi zhi vol f_avg[*] c_lam[*] c_lamref f_rule

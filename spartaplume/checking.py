@@ -44,6 +44,19 @@ class Report:
     def note(self, text: str) -> None:
         self.notes.append(text)
 
+    def demote(self, prefix: str, reason: str) -> int:
+        """Move every row whose quantity starts with ``prefix`` into a note, unjudged.
+
+        For a run that cannot meet a row by design (the laptop smoke's coarse grid):
+        its value is still shown, with ``reason``. Returns how many rows moved.
+        """
+        moved = [r for r in self.rows if r.quantity.startswith(prefix)]
+        self.rows = [r for r in self.rows if not r.quantity.startswith(prefix)]
+        for r in moved:
+            self.note(f"{r.quantity}: {r.sparta:.6g} (reference {r.reference:.6g}, allowed {r.allowed}); "
+                      f"not judged: {reason}")
+        return len(moved)
+
     @property
     def ok(self) -> bool:
         """True when there is at least one row and every row passed."""
