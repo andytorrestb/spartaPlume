@@ -102,9 +102,14 @@ each cell (3×3×3 Gauss–Legendre points) so the comparison is like with like.
 
 Each compared cell gets a **z-score**: (SPARTA − Cai) / standard error. If SPARTA
 reproduces Cai, the z-scores scatter like a Student t with 19 degrees of freedom (the
-error bar is estimated from 20 batches): rms about 1.06, and essentially never above
-6. A real disagreement shows up as a large rms or a few huge |z|. Cells within
-0.25 m of the exit, and cells averaging fewer than 10 particles, are left out.
+error bar is estimated from 20 batches): rms about 1.06. A Student t has heavier tails
+than a normal distribution, and the largest of 2000 such scores is above 6 in about 2 %
+of correct runs. So the max |z| limit grows with the number of cells: the check uses
+the value that a correct run exceeds only once in a thousand runs, 7.41 for this
+tutorial's 1,958 cells, and prints it in the "allowed" column
+(`max_z_limit` in `check.py`). A real disagreement shows up as a large rms or a few
+huge |z|. Cells within 0.25 m of the exit, and cells averaging fewer than 10 particles,
+are left out.
 
 ## The figures
 
