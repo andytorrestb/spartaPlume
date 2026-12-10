@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 ENV_VAR = "RAREFIEDPLUME_DIR"
 STUDY = Path("cases") / "plate-unigas-2"
+TESTED_COMMIT_FILE = Path(__file__).resolve().parents[1] / "data" / "rarefiedplume-commit"
 
 
 class RarefiedPlumeNotFound(FileNotFoundError):
@@ -34,6 +36,26 @@ def rarefiedplume_dir() -> Path:
     if sys.path[:1] != [str(root)]:
         sys.path.insert(0, str(root))
     return root
+
+
+def tested_commit() -> str:
+    """The rarefiedPlume commit the tutorials were last tested against (data/rarefiedplume-commit)."""
+    return TESTED_COMMIT_FILE.read_text(encoding="utf-8").split()[0]
+
+
+def rarefiedplume_commit() -> str | None:
+    """The rarefiedPlume checkout's HEAD commit, or None if it cannot be read.
+
+    Uncommitted changes are not detected: from WSL, git reports every file of a
+    Windows checkout as modified (line endings and file modes) and takes ~30 s.
+    """
+    try:
+        root = rarefiedplume_dir()
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True, timeout=30)
+    except (RarefiedPlumeNotFound, OSError, subprocess.SubprocessError):
+        return None
+    return head.stdout.strip() or None
 
 
 @dataclasses.dataclass(frozen=True)

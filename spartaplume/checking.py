@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from . import params
 from .readers import IncompleteRun
 
 
@@ -54,6 +55,18 @@ class Report:
         return "\n".join(lines)
 
 
+def provenance() -> str:
+    """Which rarefiedPlume commit this check ran against, beside the one the tutorials were tested on."""
+    tested = params.tested_commit()
+    current = params.rarefiedplume_commit()
+    if current is None:
+        return f"rarefiedPlume commit unknown (not a git checkout?); tutorials tested against {tested[:7]}"
+    line = f"rarefiedPlume {current[:7]}, tutorials tested against {tested[:7]}"
+    if current != tested:
+        line += ": differs, so a FAIL may come from a change in rarefiedPlume"
+    return line
+
+
 def main_for(check: Callable[[Path], Report], tutorial: str, argv: list[str] | None = None) -> int:
     """Run ``check`` on a tutorial's run directory and turn the result into an exit code.
 
@@ -71,4 +84,5 @@ def main_for(check: Callable[[Path], Report], tutorial: str, argv: list[str] | N
         print(f"run incomplete: {err}", file=sys.stderr)
         return 1
     print(report.render())
+    print(provenance())
     return 0 if report.ok else 1

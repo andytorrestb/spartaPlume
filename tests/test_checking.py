@@ -13,3 +13,27 @@ def test_main_for_turns_incomplete_runs_into_exit_1(tmp_path, capsys):
         raise readers.IncompleteRun("no Loop time in log.sparta")
     assert checking.main_for(check, "x", ["check.py", str(tmp_path)]) == 1
     assert "run incomplete: no Loop time" in capsys.readouterr().err
+
+
+def passing(run_dir):
+    report = checking.Report("t")
+    report.add("x", 1.0, 1.0, "exact", True)
+    return report
+
+
+def test_main_for_names_the_rarefiedplume_commit_it_ran_against(tmp_path, capsys, monkeypatch):
+    from spartaplume import params
+    monkeypatch.setattr(params, "rarefiedplume_commit", lambda: "a" * 40)
+    checking.main_for(passing, "x", ["check.py", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert f"rarefiedPlume aaaaaaa" in out
+    assert f"tested against {params.tested_commit()[:7]}" in out
+    assert "differs" in out
+
+
+def test_main_for_says_when_rarefiedplume_is_the_tested_commit(tmp_path, capsys, monkeypatch):
+    from spartaplume import params
+    monkeypatch.setattr(params, "rarefiedplume_commit", params.tested_commit)
+    checking.main_for(passing, "x", ["check.py", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert f"rarefiedPlume {params.tested_commit()[:7]}" in out and "differs" not in out

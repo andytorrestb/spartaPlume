@@ -34,3 +34,15 @@ def test_missing_rarefiedplume_names_the_path_and_the_variable(tmp_path, monkeyp
     with pytest.raises(params.RarefiedPlumeNotFound) as err:
         params.load_study()
     assert "nowhere" in str(err.value) and "RAREFIEDPLUME_DIR" in str(err.value)
+
+
+def test_the_rarefiedplume_commit_the_tutorials_were_tested_against_is_recorded():
+    commit = params.tested_commit()
+    assert len(commit) == 40 and all(c in "0123456789abcdef" for c in commit)
+
+
+def test_rarefiedplume_commit_is_the_checkouts_head():
+    import subprocess
+    head = subprocess.run(["git", "-C", str(params.rarefiedplume_dir()), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    assert params.rarefiedplume_commit() == head
