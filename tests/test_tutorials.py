@@ -11,7 +11,8 @@ pytestmark = pytest.mark.needs_sparta
 ROOT = Path(__file__).resolve().parents[1]
 TUTORIALS = ["00-build-and-run", "01-box-of-argon", "02-collisions", "03-plume", "04-sampling-restart",
              "05-plate",
-             "06-transparent"]          # each later task appends its folder, in order
+             "06-transparent",
+             "07-amr"]                  # each later task appends its folder, in order
 
 
 #: the user's own runs, as sparta/env.sh set them before any test ran
@@ -52,6 +53,7 @@ PLOTS = {
     "03-plume": ["axis_and_profiles.png", "field.png", "statistics.png"],
     "05-plate": ["plate_maps.png", "plate_profiles.png"],
     "06-transparent": ["angular.png"],
+    "07-amr": ["grid.png", "amr_vs_static.png"],
 }
 
 
@@ -131,4 +133,13 @@ def test_tutorial_06_takes_the_exit_radius_from_D(monkeypatch):
     module = load_check("06-transparent")
     real = module.inputs.read_variables
     monkeypatch.setattr(module.inputs, "read_variables", lambda p: {**real(p), "D": str(1.1 * float(real(p)["D"]))})
+    assert not module.check(run_dir).ok
+
+
+def test_tutorial_07_catches_a_rule_it_did_not_run(monkeypatch):
+    # SPARTA adapted to r/20; a check computing r/30 must disagree with SPARTA's ratio.
+    run_dir = run_dir_or_skip("07-amr")
+    module = load_check("07-amr")
+    real = module.inputs.read_variables
+    monkeypatch.setattr(module.inputs, "read_variables", lambda p: {**real(p), "r_div": "30.0"})
     assert not module.check(run_dir).ok

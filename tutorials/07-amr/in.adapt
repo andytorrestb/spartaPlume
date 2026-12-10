@@ -1,0 +1,131 @@
+# Tutorial 07: adapt the grid to the study's resolution rule. The Kn = 1, z/D = 25
+# plate case, with collisions: refine every cell larger than
+#     target = min( lambda/3,  max( r/20, 10 mm ),  0.08 m on the plate's upstream face )
+# and coarsen where a cell's eight children are all under half their target. Writes
+# the adapted grid to amr.grid for in.plate and in.free. SI units.
+
+seed               70001
+dimension          3
+global             comm/sort yes
+
+# The generated plate-unigas-2 case this input reproduces (the physics guard holds the
+# exit state and geometry to Cases/Kn1_zD25/case.yaml).
+variable case      string Kn1_zD25
+
+# The study's exit state at Kn = 1: 100 times tutorial 05's density.
+variable Kn        equal 1.0
+variable n0        equal 6.62008e18
+variable T0        equal 300.0
+variable S0        equal 2.0
+variable U0        equal 706.953
+variable D         equal 0.2
+
+# The case's geometry: plate stand-off, domain, wall temperature, plate half-sizes.
+variable H         equal 5.0
+variable Lx        equal 7.0
+variable Ls        equal 19.07
+variable Tw        equal 300.0
+variable Py        equal 17.07
+variable Pz        equal 5.94
+
+# The resolution rule's constants (spec section 7.4; spartaplume.amr.RULE holds the same).
+variable lam_div   equal 3.0      # lambda term: lambda / 3
+variable r_div     equal 20.0     # geometric term: r / 20 ...
+variable floor     equal 0.01     # ... but never below 10 mm (this term only)
+variable face_m    equal 0.08     # cells on the plate's upstream face: 0.08 m
+variable lam_n     equal 1.0      # lambda counts only where cells average >= 1 particle a step
+variable maxlevel  equal 5        # laptop cap: 0.47 m / 2^4 = 0.029 m
+
+boundary           o ro ro
+create_box         0 ${Lx} 0 ${Ls} 0 ${Ls}
+create_grid        15 41 41
+balance_grid       rcb cell
+
+species            ar.species Ar
+mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
+# 100 times tutorial 05's density and weight: the same number of particles.
+global             nrho ${n0} fnum 2.3e12
+collide            vss plume ar.vss
+
+read_surf          plate.surf clip group plate
+surf_collide       wall diffuse ${Tw} 1.0
+surf_modify        plate collide wall
+
+# The exit, as in tutorial 05 (see its README for why the cylinder ends at x = 0).
+region             exit cylinder x 0 0 $(0.5*v_D) -1.0 0.0
+fix                in emit/face plume xlo region exit
+
+# --- What the rule needs, per cell, averaged over windows of 100 steps.
+# f_avg columns: 1 n (particles per step), 2 nrho, 3 usq, 4 vsq, 5 wsq, 6 temp.
+compute            g grid all plume n nrho usq vsq wsq
+compute            T thermal/grid all plume temp
+fix                avg ave/grid all 1 100 100 c_g[*] c_T[*]
+# The local mean free path and collision time, from the averaged density and temperature.
+compute            lam lambda/grid f_avg[2] f_avg[6] lambda tau
+# Each cell's own step limit: 0.2 of its collision time, or one transit of the cell.
+compute            step dt/grid all 1.0 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
+
+# --- The rule as grid-style variables: one value per cell.
+# min(a,b) is written a*(a<=b)+b*(a>b) and max likewise. The tidier 0.5*(a+b-abs(a-b))
+# loses b entirely next to SPARTA's 1e20 for an empty cell's lambda.
+compute            cell property/grid all xlo ylo zlo xhi yhi zhi
+variable           size   grid (c_cell[4]-c_cell[1]+c_cell[5]-c_cell[2]+c_cell[6]-c_cell[3])/3.0
+variable           r      grid sqrt((0.5*(c_cell[1]+c_cell[4]))^2+(0.5*(c_cell[2]+c_cell[5]))^2+(0.5*(c_cell[3]+c_cell[6]))^2)
+variable           rterm  grid v_r/v_r_div
+variable           geo    grid v_rterm*(v_rterm>=v_floor)+v_floor*(v_rterm<v_floor)
+# A cell that saw one molecule has a "temperature" of roundoff (~1e-14 K), and lambda,
+# which grows as T^0.24 for this argon model (omega 0.74), collapses: such cells never
+# let lambda bind.
+variable           lterm  grid (f_avg[1]>=v_lam_n)*c_lam[1]/v_lam_div+(f_avg[1]<v_lam_n)*1.0e20
+variable           t1     grid v_lterm*(v_lterm<=v_geo)+v_geo*(v_lterm>v_geo)
+variable           onface grid (c_cell[1]<=v_H)*(c_cell[4]>=v_H)*(c_cell[2]<=v_Py)*(c_cell[3]<=v_Pz)
+variable           target grid v_t1*(1-v_onface)+(v_t1*(v_t1<=v_face_m)+v_face_m*(v_t1>v_face_m))*v_onface
+variable           ratio  grid v_size/v_target
+# adapt_grid reads a fix or compute, not a variable: f_rule holds the ratio every 100 steps.
+fix                rule ave/grid all 100 1 100 v_ratio
+
+timestep           1.0e-4
+stats              100
+stats_style        step cpu dt np ngrid maxlevel ncoll f_in[1]
+
+# Fill the background grid: 30 ms, about three transits of the domain.
+run                300
+
+# --- Adapt by hand until the grid settles, at most 10 passes. Each pass runs 100 steps
+# (one window of f_avg and f_rule), then refines cells with ratio > 1 and coarsens
+# parents whose children all have ratio < 0.5 (combine max: the largest child decides).
+# fix dt/reset sets the step from the cells' limits at the end of each pass. It must
+# only change the step at the end of a run: fix emit/face works out how many molecules
+# to insert per step when a run starts, and would keep inserting at the old rate.
+fix                dtr dt/reset 100 c_step 0.0 1
+variable           pass loop 10
+label              adapt_loop
+variable           before equal $(ngrid)
+run                100
+adapt_grid         all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
+balance_grid       rcb part
+variable           after equal $(ngrid)
+variable           change equal abs(v_after-v_before)/v_before
+print              "adapt pass ${pass}: ngrid ${before} -> ${after}, change ${change}"
+if                 "${change} < 0.01" then "jump SELF adapt_done"
+next               pass
+jump               SELF adapt_loop
+label              adapt_done
+print              "adapt loop done after pass ${pass}"
+unfix              dtr
+
+# --- Startup: the flow settles on the new grid, and fix adapt keeps the grid following
+# it every 500 steps; fix balance moves cells between processors as the work shifts.
+fix                ad adapt 500 all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
+fix                bal balance 200 1.1 rcb part
+run                1000
+unfix              ad
+unfix              bal
+
+# --- Sampling: grid and step fixed. The dump holds what the check needs to redo the
+# rule and the step limits from scratch. buffer no: SPARTA 24Sep2025 writes idstr as
+# "0" when dumps are buffered (Dump::convert_string casts the packed id to int).
+dump               cells grid all 500 dump.grid.* id idstr xlo ylo zlo xhi yhi zhi vol f_avg[*] c_lam[*] f_rule
+dump_modify        cells format float %.15g buffer no
+run                500
+write_grid         amr.grid

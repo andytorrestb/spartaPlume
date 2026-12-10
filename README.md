@@ -39,3 +39,4 @@ Outputs go to `~/spartaPlume-runs/NN-name`, never into the repository.
 | 04 | [Sampling and restarts](tutorials/04-sampling-restart/README.md) | output (`stats`, dumps, `fix ave/grid`), restart files, Pizza.py, ParaView |
 | 05 | [A diffuse plate](tutorials/05-plate/README.md) | surface files, `read_surf ... clip`, `surf_collide diffuse`, `compute surf`, `fix ave/surf`; Cai's plate loads |
 | 06 | [Transparent probes](tutorials/06-transparent/README.md) | `transparent` surfaces and which side counts, `global surfmax`, local refinement with `create_grid ... subset`; Cai's angular spread and capture |
+| 07 | [Adaptive mesh refinement](tutorials/07-amr/README.md) | the hierarchical grid, `adapt_grid` / `fix adapt` by a per-cell rule, loops in the input, `compute lambda/grid`, `compute dt/grid` + `fix dt/reset`, `write_grid` / `read_grid`; 05 and 06 rerun on the adapted grid |

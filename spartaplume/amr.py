@@ -7,7 +7,10 @@ check can tell whether the adapted grid meets the rule:
     target = min( lambda / 3,  max( r / 20, 10 mm ),  0.08 m on the plate's face )
 
 - **lambda / 3**: the DSMC collision criterion. ``lambda`` is SPARTA's local mean free
-  path; an empty cell reports 1e20, which never binds.
+  path; an empty cell reports 1e20, which never binds. It counts only in cells that
+  averaged at least ``LAMBDA_MIN_COUNT`` particles per step (``trusted_lambda``): a cell
+  that saw one molecule has a "temperature" of roundoff, ~1e-14 K, and since lambda
+  grows as T^(omega - 1/2) its lambda collapses towards 0.
 - **r / 20**: the gradient term, with r the cell centre's distance from the exit centre.
   Its 10 mm floor applies to this term only, never to the lambda term.
 - **0.08 m on the face**: cells that straddle the plate's upstream face (x = H) inside
@@ -35,6 +38,13 @@ class Rule:
 
 
 RULE = Rule(3.0, 20.0, 0.01, 0.08)
+LAMBDA_MIN_COUNT = 1.0  # particles per step, averaged over the window, for lambda to count
+BIG = 1.0e20            # SPARTA's lambda for an empty cell
+
+
+def trusted_lambda(lam: np.ndarray, count: np.ndarray, min_count: float = LAMBDA_MIN_COUNT) -> np.ndarray:
+    """``lam`` where the cell averaged at least ``min_count`` particles per step, else ``BIG``."""
+    return np.where(np.asarray(count, dtype=float) >= min_count, np.asarray(lam, dtype=float), BIG)
 
 
 def cell_size(lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
@@ -72,7 +82,8 @@ def step_limits(dt: float, lo: np.ndarray, hi: np.ndarray, tau: np.ndarray, temp
     speed ``sqrt(2kT/m)``, whichever is faster.
     """
     d = np.asarray(hi, dtype=float) - np.asarray(lo, dtype=float)
-    thermal = np.sqrt(2.0 * BOLTZMANN * np.asarray(temp, dtype=float) / mass_kg)
+    # A near-empty cell's temperature can be a roundoff negative (-1e-14 K): read it as 0.
+    thermal = np.sqrt(2.0 * BOLTZMANN * np.maximum(np.asarray(temp, dtype=float), 0.0) / mass_kg)
     speed = np.sqrt(np.column_stack([usq, vsq, wsq]).astype(float))
     fastest = np.maximum(speed, thermal[:, None])
     with np.errstate(divide="ignore"):

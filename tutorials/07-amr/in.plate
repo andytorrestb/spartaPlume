@@ -1,0 +1,69 @@
+# Tutorial 07: tutorial 05's plate case (Kn = 100, z/D = 25) rerun on the grid that
+# in.adapt adapted. Only the grid and the seed differ from tutorials/05-plate/in.plate
+# (tests/test_tutorial_inputs.py holds it to that), so any change in the plate loads
+# is the grid's doing. SI units.
+
+seed               70002
+dimension          3
+global             comm/sort yes
+
+# The generated plate-unigas-2 case this input reproduces. The physics guard
+# (tests/test_physics_guard.py) holds the exit state and the geometry below to
+# rarefiedPlume's Cases/Kn100_zD25/case.yaml, and run.sh writes plate.surf from it.
+variable case      string Kn100_zD25
+
+# The study's exit state at Kn = 100.
+variable Kn        equal 100.0
+variable n0        equal 6.62008e16
+variable T0        equal 300.0
+variable S0        equal 2.0
+variable U0        equal 706.953
+variable D         equal 0.2
+
+# The case's geometry: plate stand-off, domain length and half-span, wall temperature.
+variable H         equal 5.0
+variable Lx        equal 7.0
+variable Ls        equal 19.07
+variable Tw        equal 300.0
+
+# Quarter domain: x along the plume axis, y and z mirror planes at 0, outflow elsewhere.
+boundary           o ro ro
+create_box         0 ${Lx} 0 ${Ls} 0 ${Ls}
+# The adapted grid, written by in.adapt (run.sh copies it here), in place of 05's
+# create_grid 15 41 41.
+read_grid          amr.grid
+balance_grid       rcb cell
+
+species            ar.species Ar
+mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum 2.3e10
+
+# The plate: the whole closed box, clipped to the quarter domain. Clipping removes the
+# triangles outside it and renumbers the rest, so the check finds elements by geometry.
+read_surf          plate.surf clip group plate
+surf_collide       wall diffuse ${Tw} 1.0
+surf_modify        plate collide wall
+
+# The exit, as in tutorial 03, but the cylinder ends at x = 0 (its ends count as
+# inside, so particles on the face x = 0 still match). SPARTA 24Sep2025's fix emit
+# keeps a cell as a candidate if it overlaps the region's bounding box in ANY
+# direction; an INF cylinder overlaps every face cell in x, so every one of the
+# 1681 xlo cells would try ~44,000 insertions a step and reject almost all of them.
+# Ending the cylinder at x = 0 leaves only the cells along y = 0 and z = 0.
+# Kn = 100 is collisionless: no collide command, so Cai's solution is exact.
+region             exit cylinder x 0 0 $(0.5*v_D) -1.0 0.0
+fix                in emit/face plume xlo region exit
+
+timestep           1.0e-4
+stats              100
+stats_style        step cpu np nscoll nscheck f_in[1]
+
+# Fill: 60 ms, about six transits of the 7 m domain at the exit speed.
+run                600
+
+# Sample: the plate loads, averaged over 20 batches of 100 steps, one snapshot each.
+compute            loads surf plate plume n nflux_incident mflux_incident press shy shz ke
+fix                ave ave/surf plate 1 100 100 c_loads[*] ave one
+dump               plate surf plate 100 dump.plate.* id v1x v1y v1z v2x v2y v2z v3x v3y v3z area f_ave[*]
+dump_modify        plate format float %.15g
+run                2000

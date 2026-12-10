@@ -42,3 +42,17 @@ def test_step_limits_match_the_formula():
                                          6.63e-26)
     assert by_tau[0] == pytest.approx(0.1)
     assert by_transit[0] == pytest.approx(1e-5 / (0.02 / 700.0))
+
+
+def test_lambda_from_too_few_particles_never_binds():
+    # One molecule has a "temperature" of roundoff, ~1e-14 K, and lambda ~ T^0.24 collapses.
+    lam = amr.trusted_lambda(np.array([0.003, 0.003, 0.003]), np.array([0.5, 1.0, 2.0]), 1.0)
+    assert lam.tolist() == [BIG, 0.003, 0.003]
+
+
+def test_step_limits_survive_a_roundoff_negative_temperature():
+    # SPARTA's thermal temperature of a near-empty cell can come out as -1e-14 K.
+    lo, hi = cell([1.0, 0.0, 0.0], 0.02)
+    _, by_transit = amr.step_limits(1e-5, lo, hi, np.array([1e-4]), np.array([-1e-14]),
+                                    np.array([700.0**2]), np.array([0.0]), np.array([0.0]), 6.63e-26)
+    assert by_transit[0] == pytest.approx(1e-5 / (0.02 / 700.0))

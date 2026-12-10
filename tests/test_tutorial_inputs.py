@@ -2,8 +2,9 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from spartaplume import checking, params, surfaces
+from spartaplume import amr, checking, inputs, params, surfaces
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,3 +36,24 @@ def test_probe_elements_are_classified_by_geometry():
     assert np.array_equal(kind, expect)
     sphere = (kind == "out") & (r == 0)
     assert np.bincount(b[sphere]).tolist() == [18] + [36] * 89
+
+
+GRID_LINES = ("create_grid", "read_grid", "seed")
+
+
+def significant(path):
+    return [line.split("#")[0].split() for line in path.read_text(encoding="utf-8").splitlines()
+            if line.split("#")[0].strip() and line.split()[0] not in GRID_LINES]
+
+
+@pytest.mark.parametrize("ours, static", [("07-amr/in.plate", "05-plate/in.plate"),
+                                          ("07-amr/in.free", "06-transparent/in.free")])
+def test_amr_inputs_change_only_the_grid(ours, static):
+    assert significant(ROOT / "tutorials" / ours) == significant(ROOT / "tutorials" / static)
+
+
+def test_the_adapt_input_uses_the_specs_starting_constants():
+    var = inputs.read_variables(ROOT / "tutorials/07-amr/in.adapt")
+    got = amr.Rule(*(float(var[k]) for k in ("lam_div", "r_div", "floor", "face_m")))
+    assert got == amr.RULE
+    assert float(var["lam_n"]) == amr.LAMBDA_MIN_COUNT
