@@ -1,3 +1,4 @@
+import math
 import numpy as np
 import pytest
 
@@ -28,3 +29,18 @@ def test_two_dimensional_along_axis_0():
 def test_too_few_values_or_batches(n, b):
     with pytest.raises(ValueError):
         stats.batch_mean(np.ones(n), b)
+
+
+def test_halves_z_of_a_step_change():
+    series = [1.0, 3.0] * 5 + [3.0, 5.0] * 5          # half means 2 and 4, each half's var 10/9
+    assert stats.halves_z(series) == pytest.approx(2.0 / math.sqrt(2 * (10 / 9) / 10))
+
+
+def test_halves_z_drops_the_oldest_value_of_an_odd_series():
+    s = [1.0, 2.0, 4.0, 3.0, 5.0, 7.0]
+    assert stats.halves_z([99.0] + s) == stats.halves_z(s)
+
+
+def test_halves_z_needs_four_values():
+    with pytest.raises(ValueError):
+        stats.halves_z([1.0, 2.0, 3.0])

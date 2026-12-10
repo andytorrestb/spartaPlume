@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import glob
+import re
 from pathlib import Path
 
 import numpy as np
@@ -143,3 +144,73 @@ def triangles(snap: Snapshot) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     v = [np.column_stack([c[f"v{k}{a}"] for a in "xyz"]) for k in (1, 2, 3)]
     normal = np.cross(v[1] - v[0], v[2] - v[0])
     return (v[0] + v[1] + v[2]) / 3.0, normal / np.linalg.norm(normal, axis=1)[:, None], c["area"]
+
+
+# --- Batches written by a run in several job segments (tutorial 08). Each segment
+# names its outputs after the step it started on: <stem>.s<segment>.<step> for a dump,
+# <stem>.s<segment>.txt for a fix ave/time file.
+
+_SEGMENT_DUMP = re.compile(r"\.s(\d+)\.(\d+)$")
+_SEGMENT_TEXT = re.compile(r"\.s(\d+)\.txt$")
+
+
+def _pick_batches(items: list[tuple[int, int, str, object]], s0: int, b: int, n: int) -> list:
+    """The batch payloads at s0 + b ... s0 + n*b, from (segment, step, source, payload) items.
+
+    Everything at or before s0 is ignored, and so is each segment's own first step
+    (a dump writes once where it is defined, before any averaging). A step off the
+    batch grid is an error; a step written by several segments is taken from the
+    latest one, which resumed from a restart and superseded what a killed job wrote.
+    """
+    chosen: dict[int, tuple[int, object]] = {}
+    for seg, step, source, payload in items:
+        if step <= s0 or step == seg:
+            continue
+        if (step - s0) % b:
+            raise IncompleteRun(f"{source}: step {step} is not on the batch grid {s0} + k*{b}")
+        if step not in chosen or seg > chosen[step][0]:
+            chosen[step] = (seg, payload)
+    wanted = [s0 + k * b for k in range(1, n + 1)]
+    missing = [s for s in wanted if s not in chosen]
+    if missing:
+        raise IncompleteRun(f"no batch at step {missing[0]} ({len(chosen)} of {n} batches "
+                            f"of {b} steps after step {s0})")
+    extra = sorted(set(chosen) - set(wanted))
+    if extra:
+        raise IncompleteRun(f"a batch at step {extra[0]}, after the last of {n} batches")
+    return [chosen[s][1] for s in wanted]
+
+
+def sampled_batches(run_dir, stem: str, s0: int, b: int, n: int) -> list[Snapshot]:
+    """The n batch snapshots of a segmented run's ``<stem>.s<seg>.<step>`` dumps, in step order."""
+    items = []
+    for path in sorted(Path(run_dir).glob(f"{stem}.s*.*")):
+        match = _SEGMENT_DUMP.search(path.name)
+        if match is None or not path.name.startswith(f"{stem}.s"):
+            continue
+        for snap in _read_dump_file(str(path)):
+            items.append((int(match.group(1)), snap.step, path.name, snap))
+    return _pick_batches(items, s0, b, n)
+
+
+def sampled_rows(run_dir, stem: str, s0: int, b: int, n: int) -> np.ndarray:
+    """The n batch rows of a segmented run's ``<stem>.s<seg>.txt`` (fix ave/time) files.
+
+    Returns an (n, columns) array, without the step column.
+    """
+    items = []
+    for path in sorted(Path(run_dir).glob(f"{stem}.s*.txt")):
+        match = _SEGMENT_TEXT.search(path.name)
+        if match is None:
+            continue
+        for line in path.read_text().splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            values = _numbers(line)
+            if values is None or len(values) < 2:
+                raise IncompleteRun(f"{path.name}: unreadable row {line!r}")
+            items.append((int(match.group(1)), int(values[0]), path.name, values[1:]))
+    rows = _pick_batches(items, s0, b, n)
+    if len({len(r) for r in rows}) != 1:
+        raise IncompleteRun(f"{stem}: the batch rows do not all have the same columns")
+    return np.array(rows, dtype=float)

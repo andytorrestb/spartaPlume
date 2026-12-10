@@ -29,3 +29,21 @@ def batch_mean(values, n_batches: int, axis: int = 0):
     if np.ndim(mean) == 0:
         return float(mean), float(error)
     return mean, error
+
+
+def halves_z(series) -> float:
+    """How far the second half's mean sits from the first's, in standard errors.
+
+    ``(mean2 - mean1) / sqrt(se1**2 + se2**2)``, each half's se being its
+    ``std(ddof=1) / sqrt(m)``. For a stationary series of independent batches it is
+    close to a Student t with ``len - 2`` degrees of freedom. An odd-length series
+    drops its oldest value, so both halves are the same length.
+    """
+    x = np.asarray(series, dtype=float)
+    if x.size < 4:
+        raise ValueError(f"need at least 4 values to compare halves, got {x.size}")
+    x = x[x.size % 2:]
+    first, second = x[: x.size // 2], x[x.size // 2:]
+    m = first.size
+    se2 = first.var(ddof=1) / m + second.var(ddof=1) / m
+    return float((second.mean() - first.mean()) / np.sqrt(se2))
