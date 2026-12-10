@@ -17,6 +17,7 @@ TOLERANCE = 1e-4
 _VARIABLE = re.compile(r"^\s*variable\s+(\S+)\s+equal\s+(.+?)\s*$")
 _ANY_STYLE = re.compile(r"^\s*variable\s+(\S+)\s+(\S+)")
 _STRING = re.compile(r"^\s*variable\s+(\S+)\s+string\s+(.+?)\s*$")
+_INDEX = re.compile(r"^\s*variable\s+(\S+)\s+index\s+(\S+)\s*$")
 _LITERAL = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
 
 
@@ -45,6 +46,20 @@ def read_strings(path) -> dict[str, str]:
     found = {}
     for line in _lines(path):
         match = _STRING.match(line)
+        if match:
+            found[match.group(1)] = match.group(2).strip("\"'")
+    return found
+
+
+def read_index(path) -> dict[str, str]:
+    """Name to value, for every ``variable NAME index VALUE`` line with one value.
+
+    An index variable keeps its first definition, so ``-var NAME VALUE`` on SPARTA's
+    command line overrides the value written here.
+    """
+    found = {}
+    for line in _lines(path):
+        match = _INDEX.match(line)
         if match:
             found[match.group(1)] = match.group(2).strip("\"'")
     return found

@@ -56,3 +56,8 @@ def test_geometry_without_a_case_is_a_problem(tmp_path):
     path = tmp_path / "in.x"
     path.write_text("variable H equal 5.0\n")
     assert inputs.check_physics(path, params.load_study()) == ["H: defined without 'variable case string <name>'"]
+
+
+def test_read_index_reads_index_variables(tmp_path):
+    (tmp_path / "in.x").write_text("variable fnum index 1.593e11\nvariable n0 equal 1.0\n")
+    assert inputs.read_index(tmp_path / "in.x") == {"fnum": "1.593e11"}

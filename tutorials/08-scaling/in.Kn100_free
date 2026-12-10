@@ -1,0 +1,30 @@
+# Tutorial 08: pilot Kn100_free, the free twin (no plate; the virtual plate at x = 5 m), at full
+# resolution. This file is the case; free.body (included at the end) is the run. SI units.
+
+# The generated plate-unigas-2 case this input reproduces. The physics guard
+# (tests/test_physics_guard.py) holds the exit state and the geometry below to
+# rarefiedPlume's Cases/Kn100_free/case.yaml.
+variable case      string Kn100_free
+
+# The study's exit state at Kn = 100.0.
+variable Kn        equal 100.0
+variable n0        equal 6.62008e16
+variable T0        equal 300.0
+variable S0        equal 2.0
+variable U0        equal 706.953
+variable D         equal 0.2
+
+# The case's geometry: the virtual plate's stand-off, domain length and half-span.
+variable H         equal 5.0
+variable Lx        equal 7.0
+variable Ls        equal 19.07
+
+# The particle weight: 20 particles at density n0 in the finest exit cell the rule
+# asks for, level 7 (7.3 mm), twice the rule's 10 per collisional cell because the
+# cells at the disk's edge are only partly inside it (spartaplume.amr.exit_fnum; the
+# test recomputes it).
+# About 3 million particles once the plume fills the domain.
+variable fnum      index 1.275e9
+variable seed0     index 80002
+
+include            free.body

@@ -103,3 +103,17 @@ def test_07_check_fails_a_collisional_cell_the_lambda_gate_hid():
                          lam_ref=np.array([5.0, 5.0, 5.0, 0.01]))
     row = collisional_row(t07, g)
     assert not row.ok and row.sparta == 1
+
+
+# --- the particle weight of tutorial 08's full-resolution pilots
+
+def test_exit_level_is_set_by_the_floor_at_kn_100():
+    assert amr.exit_level(20.0, 0.4657) == 7
+
+
+def test_exit_level_is_set_by_lambda_at_kn_0p1():
+    assert amr.exit_level(0.02, 0.4657) == 8
+
+
+def test_exit_fnum_counts_twenty_particles_in_that_cell():
+    assert amr.exit_fnum(1.0e20, 1.0e3, (0.4, 0.4, 0.4)) == pytest.approx(1.0e20 * 0.064 / 8**6 / 20)

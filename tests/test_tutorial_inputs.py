@@ -75,3 +75,110 @@ def test_the_adapt_step_leaves_a_margin_under_the_checked_transit_limit():
     text = (ROOT / "tutorials" / "07-amr" / "in.adapt").read_text(encoding="utf-8")
     [line] = [ln for ln in text.splitlines() if ln.split()[:3] == ["compute", "step", "dt/grid"]]
     assert float(line.split()[4]) <= 0.9 * t07.DT_TRANSIT_MAX
+
+
+# --- tutorial 08: four case inputs, two shared bodies
+
+T08 = ROOT / "tutorials" / "08-scaling"
+CASES08 = {"Kn100_zD25": "plate", "Kn100_free": "free", "Kn0p1_zD25": "plate", "Kn0p1_free": "free"}
+KINDS08 = ["plate", "free"]
+
+
+def code_lines(path):
+    """The file's lines without comments or blank lines, runs of spaces collapsed to one."""
+    return [" ".join(line.split()) for line in inputs._lines(path)]
+
+
+def unfenced(path):
+    """The text with every '# --- begin X' ... '# --- end X' block removed."""
+    out, inside = [], False
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("# --- begin "):
+            assert not inside, f"{path.name}: nested fence"
+            inside = True
+        elif line.startswith("# --- end "):
+            assert inside, f"{path.name}: an end without a begin"
+            inside = False
+        elif not inside:
+            out.append(line)
+    assert not inside, f"{path.name}: a fence is never closed"
+    return "\n".join(out)
+
+
+def test_08_bodies_differ_only_inside_their_fences():
+    assert unfenced(T08 / "plate.body") == unfenced(T08 / "free.body")
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_bodies_carry_tutorial_07s_rule(kind):
+    v = inputs.read_variables(T08 / f"{kind}.body")
+    assert amr.Rule(*(float(v[k]) for k in ("lam_div", "r_div", "floor", "face_m"))) == amr.RULE
+    assert float(v["lam_n"]) == 1.0
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_full_numerics_are_the_spec_values(kind):
+    i = inputs.read_index(T08 / f"{kind}.body")
+    assert (i["mode"], int(i["maxlevel"]), float(i["startup_transits"]), float(i["sample_transits"]),
+            int(i["n_batches"])) == ("full", 10, 6.0, 3.0, 20)
+
+
+@pytest.mark.parametrize("case,kind", CASES08.items())
+def test_08_case_inputs_hold_only_the_case(case, kind):
+    lines = code_lines(T08 / f"in.{case}")
+    assert lines[-1] == f"include {kind}.body"
+    assert all(line.split()[0] == "variable" for line in lines[:-1])
+    assert inputs.read_strings(T08 / f"in.{case}")["case"] == case
+
+
+@pytest.mark.parametrize("case", CASES08)
+def test_08_fnum_puts_twenty_particles_in_the_finest_exit_cell(case):
+    v, i = inputs.read_variables(T08 / f"in.{case}"), inputs.read_index(T08 / f"in.{case}")
+    Kn, n0, D = (float(v[k]) for k in ("Kn", "n0", "D"))
+    want = amr.exit_fnum(n0, Kn * D, (7.0 / 15, 19.07 / 41, 19.07 / 41))
+    assert float(i["fnum"]) == pytest.approx(want, rel=1e-3)
+
+
+def test_08_seeds_differ_between_cases():
+    seeds = [inputs.read_index(T08 / f"in.{c}")["seed0"] for c in CASES08]
+    assert len(set(seeds)) == len(seeds)
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_what_a_restart_does_not_carry_comes_after_setup(kind):
+    lines = code_lines(T08 / f"{kind}.body")
+    setup = lines.index("label setup")
+    needed = ["collide vss", "surf_collide", "surf_modify", "region exit", "fix in emit/face",
+              "compute g grid", "fix avg ave/grid"]          # free.body's probes need surf_collide too
+    for start in needed:
+        where = [k for k, line in enumerate(lines) if line.startswith(start)]
+        assert where and min(where) > setup, start
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_the_sampling_window_is_decided_once(kind):
+    lines = code_lines(T08 / f"{kind}.body")
+    lo, hi = lines.index("label startup_done"), lines.index("label sampling")
+    for name in ("B", "S0"):
+        where = [k for k, line in enumerate(lines) if line.split()[:2] == ["variable", name]]
+        assert where and all(lo < k < hi for k in where), name
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_halts_on_the_wall_clock_never_tlimit(kind):
+    lines = [" ".join(line.split()) for line in code_lines(T08 / f"{kind}.body")]
+    assert not any("tlimit" in line for line in lines) and "variable wallnow equal wall" in lines
+
+
+@pytest.mark.parametrize("kind", KINDS08)
+def test_08_bodies_end_at_the_end_of_the_file_never_quit(kind):
+    # SPARTA's quit exits with status 1 (Error::done), so a finished or halted
+    # segment would look like a crash; every path jumps to the last line instead.
+    lines = code_lines(T08 / f"{kind}.body")
+    assert not any(line.split()[0] == "quit" for line in lines) and lines[-1] == "label end"
+
+
+def test_08_plate_samples_tutorial_05s_columns():
+    five = checking.tutorial_module("05-plate").COLUMNS
+    [line] = [l for l in code_lines(T08 / "plate.body") if l.startswith("compute loads surf")]
+    assert tuple(line.split()[5:]) == five

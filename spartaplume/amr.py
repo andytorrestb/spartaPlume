@@ -101,3 +101,36 @@ def step_limits(dt: float, lo: np.ndarray, hi: np.ndarray, tau: np.ndarray, temp
     with np.errstate(divide="ignore"):
         transit = np.min(d / fastest, axis=1)
         return dt / np.asarray(tau, dtype=float), dt / transit
+
+
+# --- The particle weight of the full-resolution runs (tutorial 08)
+
+#: particles in the finest exit cell: twice the rule's 10 per collisional cell (spec
+#: section 7.4), because the cells at the disk's edge are only partly inside it
+EXIT_PARTICLES = 20.0
+
+
+def exit_level(lam0_m: float, background_m: float, rule: Rule = RULE) -> int:
+    """The level of the cells the rule asks for at the exit.
+
+    The smallest L >= 1 with ``background_m / 2**(L-1) <= min(lam0 / lambda_divisor, floor)``.
+    On the exit disk r <= 0.1 m, so r / radius_divisor is under the floor and the floor
+    sets the geometric term.
+    """
+    target = min(lam0_m / rule.lambda_divisor, rule.floor_m)
+    level = 1
+    while background_m / 2 ** (level - 1) > target:
+        level += 1
+    return level
+
+
+def exit_fnum(n0: float, lam0_m: float, edges_m, rule: Rule = RULE,
+              per_cell: float = EXIT_PARTICLES) -> float:
+    """The weight that puts ``per_cell`` particles at density n0 in a finest exit cell.
+
+    ``edges_m`` are the background cell's three edges; the exit cell is that cell
+    divided ``exit_level - 1`` times into eight.
+    """
+    edges = np.asarray(edges_m, dtype=float)
+    level = exit_level(lam0_m, float(edges.mean()), rule)
+    return n0 * float(np.prod(edges)) / 8.0 ** (level - 1) / per_cell

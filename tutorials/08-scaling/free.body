@@ -1,0 +1,245 @@
+# Tutorial 08: the body every pilot input includes, after it has set its case, physics,
+# fnum and seed0. It runs the case at full resolution, in stages that survive the end
+# of a job:
+#     fill -> adapt -> startup (in chunks) -> sampling (in batches)
+# A run is a sequence of segments, one per job. The first starts fresh; each later one
+# reads the newest restart file and legs.in and carries on. segment.sh passes
+# -var resume 1 when a restart file exists. SI units.
+# --- begin free
+# This is free.body, for the free twins: plate.body with the lines between its
+# "begin plate" and "end plate" markers swapped for the probes of tutorial 06
+# (tests/test_tutorial_inputs.py holds the rest identical).
+# --- end free
+
+# --- Numerics. index variables keep their first definition, so -var NAME VALUE on
+# the command line (run.args holds the laptop smoke's) overrides any of these.
+variable mode                index full        # full or smoke: smoke runs are judged less
+variable maxlevel            index 10          # headroom: the check proves no cell wanted more
+variable startup_transits    index 6           # startup after the adapt loop, in transits
+variable sample_transits     index 3           # the sampling window, in transits
+variable n_batches           index 20          # batches in the sampling window
+variable resume              index 0           # 1: carry on from the newest restart file
+variable stop_s              index 1.0e9       # wall-clock seconds after which a segment stops
+variable halt_sample_batches index 1000000000  # smoke only: stop after this many batches
+variable bench_steps         index 0           # > 0: rerun a restart for this many steps, then quit
+
+# The resolution rule's constants: tutorial 07's (spartaplume.amr.RULE holds the same).
+variable lam_div   equal 3.0      # lambda term: lambda / 3
+variable r_div     equal 20.0     # geometric term: r / 20 ...
+variable floor     equal 0.01     # ... but never below 10 mm (this term only)
+variable face_m    equal 0.08     # cells on the plate's upstream face: 0.08 m
+variable lam_n     equal 1.0      # lambda counts only where cells average >= 1 particle a step
+
+# One transit: the time the exit speed takes to cross the domain (plate-unigas-2's unit).
+variable transit   equal v_Lx/v_U0
+
+# --- A fresh start, or a resumed one. A restart file holds the box, the grid (as
+# adapted), the species and mixture, the surfaces, the particles, the step, the time
+# and dt. It does not hold fixes, computes, regions, variables, the collision model or
+# which surfaces collide how: the section after "label setup" declares those on both
+# paths.
+if "${resume} == 1" then "jump SELF resume"
+
+seed               ${seed0}
+dimension          3
+boundary           o ro ro
+create_box         0 ${Lx} 0 ${Ls} 0 ${Ls}
+create_grid        15 41 41
+balance_grid       rcb cell
+species            ar.species Ar
+mixture            plume Ar vstream ${U0} 0.0 0.0 temp ${T0}
+global             nrho ${n0} fnum ${fnum}
+# --- begin free
+# The probes of tutorial 06: transparent spheres and the virtual plane, each twice with
+# opposite normals. 06 and 07 read them on refined grids, where 1000 per cell was enough;
+# here they meet the 0.47 m background cells, and the cell beside the exit on the axis
+# touches up to 9678 triangles (counted from the files' bounding boxes). surfmax (default
+# 100) must be raised before read_surf (a restart keeps it).
+global             surfmax 10000
+read_surf          sphere1m_outward.surf transparent clip group probes
+read_surf          sphere1m_inward.surf  transparent clip group probes
+read_surf          sphere2m_outward.surf transparent clip group probes
+read_surf          sphere2m_inward.surf  transparent clip group probes
+read_surf          sphere4m_outward.surf transparent clip group probes
+read_surf          sphere4m_inward.surf  transparent clip group probes
+read_surf          plane_forward.surf    transparent clip group probes
+read_surf          plane_backward.surf   transparent clip group probes
+# --- end free
+# The numerics this run uses, written once for the check (a -var may have changed them).
+print              "variable mode string ${mode}" file run.vars
+print              "variable maxlevel equal ${maxlevel}" append run.vars
+print              "variable fnum equal ${fnum}" append run.vars
+print              "variable n_batches equal ${n_batches}" append run.vars
+print              "variable startup_transits equal ${startup_transits}" append run.vars
+print              "variable sample_transits equal ${sample_transits}" append run.vars
+jump               SELF setup
+
+label              resume
+# The newest restart file (the one with the largest step), spread over however many
+# ranks this segment has.
+read_restart       restart.* balance rcb part
+# A new random stream for every segment: the same seed would replay the first one's.
+seed               $(v_seed0+step)
+# What the first segment decided: the stage, the end of startup, and once sampling
+# has begun, the batch length B and the sampling start S0.
+include            legs.in
+
+label              setup
+global             comm/sort yes
+collide            vss plume ar.vss
+# --- begin free
+surf_collide       probe transparent
+surf_modify        probes collide probe
+# --- end free
+# The exit, as in tutorial 05 (see its README for why the cylinder ends at x = 0).
+region             exit cylinder x 0 0 $(0.5*v_D) -1.0 0.0
+fix                in emit/face plume xlo region exit
+
+# --- The resolution rule, as in tutorial 07 (see its in.adapt for each line).
+# f_avg columns: 1 n (particles per step), 2 nrho, 3 usq, 4 vsq, 5 wsq, 6 temp.
+compute            g grid all plume n nrho usq vsq wsq
+compute            T thermal/grid all plume temp
+fix                avg ave/grid all 1 100 100 c_g[*] c_T[*]
+compute            lam lambda/grid f_avg[2] f_avg[6] lambda tau
+compute            lamref lambda/grid f_avg[2] NULL lambda
+compute            step dt/grid all 0.9 0.2 c_lam[2] f_avg[6] f_avg[3] f_avg[4] f_avg[5]
+compute            cell property/grid all xlo ylo zlo xhi yhi zhi
+variable           size   grid (c_cell[4]-c_cell[1]+c_cell[5]-c_cell[2]+c_cell[6]-c_cell[3])/3.0
+variable           r      grid sqrt((0.5*(c_cell[1]+c_cell[4]))^2+(0.5*(c_cell[2]+c_cell[5]))^2+(0.5*(c_cell[3]+c_cell[6]))^2)
+variable           rterm  grid v_r/v_r_div
+variable           geo    grid v_rterm*(v_rterm>=v_floor)+v_floor*(v_rterm<v_floor)
+variable           lterm  grid (f_avg[1]>=v_lam_n)*c_lam[1]/v_lam_div+(f_avg[1]<v_lam_n)*1.0e20
+variable           t1     grid v_lterm*(v_lterm<=v_geo)+v_geo*(v_lterm>v_geo)
+# --- begin free
+variable           target grid v_t1
+# --- end free
+variable           ratio  grid v_size/v_target
+fix                rule ave/grid all 100 1 100 v_ratio
+
+# --- What the check needs every step: particles inserted, and particles leaving
+# through the four outflow faces (xlo, xhi, yhi, zhi; ylo and zlo are mirrors).
+compute            bnd boundary plume n
+variable           inj equal f_in[1]
+variable           out equal c_bnd[1][1]+c_bnd[2][1]+c_bnd[4][1]+c_bnd[6][1]
+# The wall clock: seconds since SPARTA started. fix halt's own tlimit times only the
+# current run command, and this run is many short run commands.
+variable           wallnow equal wall
+variable           stepnow equal step
+
+stats              100
+stats_style        step cpu dt time np ngrid maxlevel ncoll f_in[1]
+
+if                 "${bench_steps} > 0" then "jump SELF bench"
+if                 "${resume} == 1" then "jump SELF ${stage}"
+
+# --- Fill the background grid, then adapt by hand: tutorial 07's loop, with up to 15
+# passes, since full resolution is several more levels than 07's laptop cap.
+timestep           1.0e-4
+fix                fillbal balance 100 1.1 rcb part
+run                300
+unfix              fillbal
+
+fix                dtr dt/reset 100 c_step 0.0 1
+fix                adp adapt 100 all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
+variable           settled equal 0
+variable           pass loop 15
+label              adapt_loop
+variable           npass equal ${pass}
+variable           before equal $(ngrid)
+run                100
+balance_grid       rcb part
+variable           nref equal $(f_adp[1])
+variable           ncoarse equal $(f_adp[2])
+variable           change equal (v_nref+8*v_ncoarse)/v_before
+print              "adapt pass ${pass}: ngrid ${before} -> $(ngrid), ${nref} refined, ${ncoarse} coarsened, change ${change}"
+if                 "${change} < 0.01" then "variable settled equal 1" "jump SELF adapt_done"
+next               pass
+jump               SELF adapt_loop
+label              adapt_done
+if                 "${settled} == 0" then "print 'WARNING: the grid did not settle in 15 passes'"
+print              "adapt loop done after pass ${npass}"
+unfix              adp
+unfix              dtr
+
+# Startup lasts startup_transits from here, on the adapted grid (the early passes on
+# coarse cells take long steps, so counting from t = 0 would leave the flow little time
+# on its final grid). legs.in is what a later segment reads to know where it is.
+variable           t_startup_end equal $(time+v_startup_transits*v_transit)
+print              "variable stage string startup" file legs.in
+print              "variable t_startup_end equal ${t_startup_end}" append legs.in
+
+# --- Startup, in chunks that end on multiples of 500 steps. fix adapt keeps the grid
+# following the flow, fix dt/reset the step, at the end of each chunk (fix emit/face
+# works out its insertion rate when a run starts, so dt changes only between runs).
+# A segment that runs out of wall clock stops at the next multiple of 100.
+label              startup
+fix                dtr dt/reset 500 c_step 0.0 1
+fix                ad adapt 500 all refine coarsen value f_rule 1.0 0.5 thresh more less combine max maxlevel ${maxlevel}
+fix                bal balance 500 1.1 rcb part
+fix                wall halt 100 v_wallnow > ${stop_s} error soft
+restart            5000 restart.*
+label              chunk
+if                 "$(time) >= ${t_startup_end}" then "jump SELF startup_done"
+variable           next equal $(500*floor(step/500)+500)
+run                ${next} upto
+# After a halt SPARTA skips every later run in this job, so each run checks its own end.
+if                 "$(step) < ${next}" then "jump SELF halted"
+jump               SELF chunk
+label              startup_done
+unfix              dtr
+unfix              ad
+unfix              bal
+unfix              wall
+
+# --- The sampling window, decided once: n_batches batches of B steps (B a multiple of
+# 100, the averaging windows of f_avg), starting at S0, the next multiple of B. The grid
+# and the step are fixed from here on.
+variable           B equal $(100*ceil(v_sample_transits*v_transit/(dt*100*v_n_batches)))
+variable           S0 equal $(v_B*ceil(step/v_B))
+if                 "${S0} > $(step)" then "run ${S0} upto"
+print              "variable stage string sampling" file legs.in
+print              "variable t_startup_end equal ${t_startup_end}" append legs.in
+print              "variable B equal ${B}" append legs.in
+print              "variable S0 equal ${S0}" append legs.in
+# The end-of-startup restart: a later segment, or the cluster's bench, starts here.
+write_restart      restart.*
+
+# --- Sampling. Every output is named after the step this segment started on, so a
+# resumed segment never overwrites an earlier one's; each dump also writes one empty
+# snapshot at that step, before any averaging, which the check skips.
+label              sampling
+variable           S_end equal ${S0}+${n_batches}*${B}
+# --- begin free
+# The mass flow through each probe element (kg/s: norm flow drops the area).
+compute            flow surf probes plume n mflux norm flow
+fix                ave ave/surf probes 1 ${B} ${B} c_flow[*] ave one
+dump               probes surf probes ${B} dump.probe.s$(step).* id v1x v1y v1z v2x v2y v2z v3x v3y v3z area f_ave[*]
+dump_modify        probes format float %.15g
+# --- end free
+fix                flows ave/time 1 ${B} ${B} v_inj v_out file flows.s$(step).txt
+# The grid at the end, written once at S_end from inside the run: a run after it would
+# be skipped if a halt fired on the last step. buffer no: see tutorial 07's in.adapt.
+dump               cells grid all ${S_end} dump.grid.* id idstr xlo ylo zlo xhi yhi zhi vol f_avg[*] c_lam[*] c_lamref f_rule
+dump_modify        cells format float %.15g buffer no
+# Halts and periodic restarts only on batch boundaries, so a resumed segment's batches
+# line up with the first segment's.
+restart            $(10*v_B) restart.*
+fix                wall halt ${B} v_wallnow > ${stop_s} error soft
+fix                smoke halt ${B} v_stepnow >= $(step+v_halt_sample_batches*v_B) error soft
+run                ${S_end} upto
+if                 "$(step) < ${S_end}" then "jump SELF halted"
+print              "finished at step $(step)" file finished
+jump               SELF end
+
+label              halted
+write_restart      restart.*
+print              "halted at step $(step): run the next segment to continue"
+jump               SELF end
+
+# --- The cluster's bench: rerun a restart for bench_steps steps and time it.
+label              bench
+run                ${bench_steps}
+
+# Every path ends here, by running out of lines (the case input ends after its include):
+# SPARTA's quit would exit with status 1 even on success.
+label              end
