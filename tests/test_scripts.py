@@ -32,3 +32,87 @@ def test_check_on_an_empty_run_dir_reports_incomplete(tmp_path):
     r = subprocess.run([sys.executable, str(ROOT / "tutorials/00-build-and-run/check.py"), str(tmp_path)],
                        capture_output=True, text=True)
     assert r.returncode == 1 and "run incomplete" in r.stderr
+
+
+# --- Tutorial 08: preparing case folders, passing arguments to SPARTA, and segments
+
+def prepare_full(tmp_path, cases="Kn100_free"):
+    env = dict(os.environ, RUNS_DIR=str(tmp_path), CASES=cases)
+    return subprocess.run(["bash", "tutorials/08-scaling/run.sh", "--prepare-full"], cwd=ROOT, env=env,
+                          capture_output=True, text=True)
+
+
+def test_prepare_full_writes_a_complete_case_folder(tmp_path):
+    assert prepare_full(tmp_path).returncode == 0
+    case = tmp_path / "08-scaling" / "Kn100_free"
+    assert {"in.Kn100_free", "free.body", "ar.species", "ar.vss", "run.args"} <= {p.name for p in case.iterdir()}
+    assert (case / "run.args").read_text().strip() == ""
+
+
+def test_prepare_refuses_a_case_that_has_started(tmp_path):
+    assert prepare_full(tmp_path).returncode == 0
+    (tmp_path / "08-scaling" / "Kn100_free" / "restart.1200").write_text("")
+    r = prepare_full(tmp_path)
+    assert r.returncode != 0 and "restart" in r.stderr
+
+
+def fake_mpirun(tmp_path, action=""):
+    """A bin folder whose mpirun prints its arguments, then runs ACTION in the case folder."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    mpirun = bin_dir / "mpirun"
+    mpirun.write_text(f'#!/bin/sh\necho "$@"\n{action}\n')
+    mpirun.chmod(0o755)
+    return dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", SPA="/bin/true")
+
+
+def test_run_sparta_passes_extra_arguments_on(tmp_path):
+    env = fake_mpirun(tmp_path)
+    r = subprocess.run(["bash", "-c", f'source tutorials/_lib.sh; RUN="{tmp_path}"; run_sparta in.x log.x -var a 1'],
+                       cwd=ROOT, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split()[-7:] == ["-in", "in.x", "-log", "log.x", "-var", "a", "1"]
+
+
+def segment(case, env, *args):
+    return subprocess.run(["bash", str(ROOT / "tutorials/08-scaling/segment.sh"), str(case), *args],
+                          env=env, capture_output=True, text=True)
+
+
+def case_folder(tmp_path):
+    case = tmp_path / "case"
+    case.mkdir()
+    (case / "in.x").write_text("")
+    (case / "run.args").write_text("-var mode smoke\n")
+    return case
+
+
+def test_segment_numbers_its_logs_and_resumes_once_a_restart_exists(tmp_path):
+    case = case_folder(tmp_path)
+    env = fake_mpirun(tmp_path, 'touch restart.$((100 * $(ls log.seg* 2>/dev/null | wc -l) + 100)) "$7"')
+    first, second = segment(case, env, "-var", "stop_s", "1"), segment(case, env)
+    assert (first.returncode, second.returncode) == (3, 3), first.stderr + second.stderr
+    assert first.stdout.splitlines()[0].split()[3:] == ["-in", "in.x", "-log", "log.seg01", "-var", "mode", "smoke",
+                                       "-var", "resume", "0", "-var", "stop_s", "1"]
+    assert second.stdout.splitlines()[0].split()[3:9] == ["-in", "in.x", "-log", "log.seg02", "-var", "mode"]
+    assert "-var resume 1" in second.stdout.splitlines()[0]
+
+
+def test_segment_exits_0_once_finished(tmp_path):
+    case = case_folder(tmp_path)
+    r = segment(case, fake_mpirun(tmp_path, 'touch finished "$7"'))
+    assert r.returncode == 0, r.stderr
+
+
+def test_segment_that_makes_no_progress_fails(tmp_path):
+    case = case_folder(tmp_path)
+    (case / "restart.500").write_text("")
+    r = segment(case, fake_mpirun(tmp_path, 'touch "$7"; exit 1'))
+    assert r.returncode == 1 and "the segment made no progress" in r.stderr
+
+
+def test_segment_refuses_a_fresh_start_after_a_failed_first_segment(tmp_path):
+    case = case_folder(tmp_path)
+    (case / "log.seg01").write_text("ERROR: something\n")
+    r = segment(case, fake_mpirun(tmp_path))
+    assert r.returncode == 1 and "prepare the case again" in r.stderr

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from spartaplume import checking
+from spartaplume import checking, inputs, readers
 
 pytestmark = pytest.mark.needs_sparta
 ROOT = Path(__file__).resolve().parents[1]
@@ -166,3 +166,14 @@ def test_tutorial_07_adapt_loop_ends_cleanly_settled_or_not(tmp_path, limit, las
     assert f"adapt pass {last}:" in r.stdout and f"adapt pass {last + 1}:" not in r.stdout
     assert f"after pass {last}\n" in r.stdout
     assert ("did not settle" in r.stdout) == warned
+
+
+def test_tutorial_08_smoke_resumes_in_startup_and_in_sampling():
+    if not os.access(os.environ.get("SPA", ""), os.X_OK):
+        pytest.skip("SPARTA not built (sparta/build.sh)")
+    env = dict(os.environ, CASES="Kn100_free")
+    subprocess.run(["bash", str(ROOT / "tutorials" / "08-scaling" / "run.sh")], env=env, check=True)
+    case = Path(os.environ["RUNS_DIR"]) / "08-scaling" / "Kn100_free"
+    starts = [int(readers.read_log_stats(case / f"log.seg0{k}")[0]["Step"][0]) for k in (1, 2, 3)]
+    s_start = int(float(inputs.read_variables(case / "legs.in")["S_start"]))
+    assert (case / "finished").exists() and starts[0] == 0 and starts[1] < s_start <= starts[2]

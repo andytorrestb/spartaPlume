@@ -18,10 +18,13 @@ prepare_run_dir() {
     mkdir -p "$RUN"
 }
 
-# run_sparta INPUT [LOG]: run SPARTA on NP ranks (default 4) inside $RUN.
+# run_sparta INPUT [LOG [ARG...]]: run SPARTA on NP ranks (default 4) inside $RUN. Every
+# argument after LOG goes on to SPARTA (-var NAME VALUE ...). This is the one place that
+# launches SPARTA, so a cluster's own MPI launcher replaces mpirun here only.
 run_sparta() {
     local input="${1:?run_sparta needs an input file}" log="${2:-log.sparta}"
-    (cd "$RUN" && mpirun -np "${NP:-4}" "$SPA" -in "$input" -log "$log")
+    shift $(( $# < 2 ? $# : 2 ))
+    (cd "$RUN" && mpirun -np "${NP:-4}" "$SPA" -in "$input" -log "$log" "$@")
 }
 
 # write_surfaces INPUT: write into $RUN the surface files of the case that INPUT
