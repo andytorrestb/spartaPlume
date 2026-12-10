@@ -40,3 +40,11 @@ def test_add_z_row_passes_inside_and_fails_outside_the_limit():
     checking.add_z_row(r, "a", 1.0 + 3.0 * 0.1, 1.0, 0.1, 5)
     checking.add_z_row(r, "b", 1.0 + 9.0 * 0.1, 1.0, 0.1, 5)
     assert [row.ok for row in r.rows] == [True, False]
+
+
+def test_add_z_row_with_zero_error_fails_unless_exact():
+    # A specular wall gives exactly zero heat flux in every batch: SE = 0 must FAIL, not crash.
+    r = checking.Report("t")
+    checking.add_z_row(r, "differs", 0.0, 1.0, 0.0, 5)
+    checking.add_z_row(r, "equal", 1.0, 1.0, 0.0, 5)
+    assert [row.ok for row in r.rows] == [False, True]

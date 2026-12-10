@@ -122,7 +122,9 @@ def add_z_row(report: Report, label: str, value: float, reference: float, se: fl
     correct run fails any of them with chance FALSE_ALARM in all.
     """
     limit = max_z_limit(n_rows)
-    z = abs(value - reference) / se
+    gap = abs(value - reference)
+    # se = 0 (every batch identical, e.g. exactly zero) leaves no noise to excuse a gap.
+    z = gap / se if se > 0 else (0.0 if gap == 0 else np.inf)
     report.add(label, value, reference, f"< {limit:.2f} SE", bool(z < limit))
 
 
@@ -131,8 +133,10 @@ def tutorial_module(name: str, filename: str = "check.py") -> ModuleType:
     path = TUTORIALS / name / filename
     if not path.is_file():
         raise FileNotFoundError(path)
-    spec = importlib.util.spec_from_file_location(
-        f"tutorial_{name.replace('-', '_')}_{Path(filename).stem}", path)
+    module_name = f"tutorial_{name.replace('-', '_')}_{Path(filename).stem}"
+    spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
+    # Registered before running it: a dataclass in the file looks its module up here.
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module

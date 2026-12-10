@@ -37,3 +37,4 @@ Outputs go to `~/spartaPlume-runs/NN-name`, never into the repository.
 | 02 | [Collisions](tutorials/02-collisions/README.md) | NTC collisions, VHS parameters, λ/3 cells and 0.2 τ steps |
 | 03 | [The collisionless plume](tutorials/03-plume/README.md) | `emit/face` on a disk, outflow and mirror boundaries, fill vs sample, Cai |
 | 04 | [Sampling and restarts](tutorials/04-sampling-restart/README.md) | output (`stats`, dumps, `fix ave/grid`), restart files, Pizza.py, ParaView |
+| 05 | [A diffuse plate](tutorials/05-plate/README.md) | surface files, `read_surf ... clip`, `surf_collide diffuse`, `compute surf`, `fix ave/surf`; Cai's plate loads |

@@ -1,4 +1,3 @@
-import importlib.util
 import os
 import subprocess
 import sys
@@ -6,9 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from spartaplume import checking
+
 pytestmark = pytest.mark.needs_sparta
 ROOT = Path(__file__).resolve().parents[1]
-TUTORIALS = ["00-build-and-run", "01-box-of-argon", "02-collisions", "03-plume", "04-sampling-restart"]          # each later task appends its folder, in order
+TUTORIALS = ["00-build-and-run", "01-box-of-argon", "02-collisions", "03-plume", "04-sampling-restart",
+             "05-plate"]          # each later task appends its folder, in order
 
 
 #: the user's own runs, as sparta/env.sh set them before any test ran
@@ -47,6 +49,7 @@ PLOTS = {
     "01-box-of-argon": ["speeds.png"],
     "02-collisions": ["collisions.png"],
     "03-plume": ["axis_and_profiles.png", "field.png", "statistics.png"],
+    "05-plate": ["plate_maps.png", "plate_profiles.png"],
 }
 
 
@@ -67,10 +70,7 @@ def test_plot_writes_its_figures(name):
 # --- checks that must catch a wrong run: each reruns a check on a real run with one input changed
 
 def load_check(name):
-    spec = importlib.util.spec_from_file_location(f"check_{name[:2]}", ROOT / "tutorials" / name / "check.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return checking.tutorial_module(name)
 
 
 def run_dir_or_skip(name):
@@ -112,4 +112,13 @@ def test_tutorial_03_takes_the_exit_radius_from_D(monkeypatch):
         return var
 
     monkeypatch.setattr(module.inputs, "read_variables", wider)
+    assert not module.check(run_dir).ok
+
+
+def test_tutorial_05_uses_the_wall_temperature(monkeypatch):
+    # q = E_in - 2 k Tw Gamma: a check that ignored Tw would pass a wrong wall.
+    run_dir = run_dir_or_skip("05-plate")
+    module = load_check("05-plate")
+    real = module.inputs.read_variables
+    monkeypatch.setattr(module.inputs, "read_variables", lambda p: {**real(p), "Tw": "600.0"})
     assert not module.check(run_dir).ok
