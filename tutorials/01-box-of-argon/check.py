@@ -26,11 +26,11 @@ def check(run_dir: Path) -> checking.Report:
     cells = {s.step: s for s in readers.read_dump(str(run_dir / "dump.grid.*"))}
     report = checking.Report("Tutorial 01: a box of argon (Kn 0.1 exit density, 300 K, at rest)")
 
-    # 1. particle count: SPARTA should create n0 V / fnum particles
+    # 1. particle count: SPARTA creates exactly (bigint)(n0 V / fnum) particles, not a
+    #    random number, so the only slack is floating-point rounding before the truncation.
     expected = n0 * volume / fnum
     np0 = run["Np"][0]
-    report.add("Np at step 0", np0, expected, "within 4 sqrt(E)",
-               abs(np0 - expected) <= 4 * math.sqrt(expected))
+    report.add("Np at step 0", np0, expected, "within 1 (rounding)", abs(np0 - expected) <= 1.0)
 
     # 2. speeds: a Maxwell distribution with scale sqrt(kT/m)
     v = particles[0].columns

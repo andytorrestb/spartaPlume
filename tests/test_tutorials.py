@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import subprocess
 import sys
@@ -8,6 +9,27 @@ import pytest
 pytestmark = pytest.mark.needs_sparta
 ROOT = Path(__file__).resolve().parents[1]
 TUTORIALS = ["00-build-and-run", "01-box-of-argon", "02-collisions", "03-plume", "04-sampling-restart"]          # each later task appends its folder, in order
+
+
+#: the user's own runs, as sparta/env.sh set them before any test ran
+USER_RUNS = Path(os.environ.get("RUNS_DIR") or Path.home() / "spartaPlume-runs")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def scratch_runs_dir(tmp_path_factory):
+    """Run every tutorial in a scratch folder. run.sh empties $RUNS_DIR/<tutorial>, so
+    pointed at the user's runs a test session would delete them."""
+    saved = os.environ.get("RUNS_DIR")
+    os.environ["RUNS_DIR"] = str(tmp_path_factory.mktemp("runs"))
+    yield
+    if saved is None:
+        os.environ.pop("RUNS_DIR", None)
+    else:
+        os.environ["RUNS_DIR"] = saved
+
+
+def test_tests_run_the_tutorials_in_a_scratch_folder_not_the_users():
+    assert Path(os.environ["RUNS_DIR"]).resolve() != USER_RUNS.resolve()
 
 
 @pytest.mark.parametrize("name", TUTORIALS)
@@ -40,3 +62,39 @@ def test_plot_writes_its_figures(name):
     assert r.returncode == 0, r.stdout + r.stderr
     for png in PLOTS[name]:
         assert (run_dir / "figures" / png).stat().st_size > 10_000, png
+
+
+# --- checks that must catch a wrong run: each reruns a check on a real run with one input changed
+
+def load_check(name):
+    spec = importlib.util.spec_from_file_location(f"check_{name[:2]}", ROOT / "tutorials" / name / "check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_dir_or_skip(name):
+    run_dir = Path(os.environ["RUNS_DIR"]) / name
+    if not run_dir.is_dir():
+        pytest.skip(f"needs tutorial {name} run in this session")
+    return run_dir
+
+
+def row(report, quantity):
+    [found] = [r for r in report.rows if r.quantity == quantity]
+    return found
+
+
+def test_tutorial_01_particle_count_allows_only_rounding(monkeypatch):
+    # SPARTA creates exactly (bigint)(n V / fnum) particles: 10 too few is a real error.
+    run_dir = run_dir_or_skip("01-box-of-argon")
+    module = load_check("01-box-of-argon")
+    real = module.inputs.read_variables
+
+    def ten_more(path):
+        var = dict(real(path))
+        var["Np_target"] = str(float(var["Np_target"]) + 10)
+        return var
+
+    monkeypatch.setattr(module.inputs, "read_variables", ten_more)
+    assert not row(module.check(run_dir), "Np at step 0").ok

@@ -66,7 +66,8 @@ come in tutorial 02, flow in tutorial 03.
 
 1. **Particle count.** SPARTA creates N = `nrho`·V/`fnum` = 100,000 particles, rounded
    down. Here it makes 99,999, because the floating-point product is 99,999.999…
-   It then spreads them over the cells in proportion to volume.
+   It then spreads them over the cells in proportion to volume. The count is computed,
+   not random, so the check allows a difference of 1 (that rounding) and nothing more.
 2. **Speeds.** The speeds at step 0, checked against the Maxwell distribution for argon
    at 300 K with a Kolmogorov–Smirnov test. A low p-value would mean the speeds are not
    Maxwellian.
